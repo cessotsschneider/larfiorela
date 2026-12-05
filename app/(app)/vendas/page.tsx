@@ -321,14 +321,15 @@ export default function VendasPage() {
           return
         }
       } else if (formData.metodo_pagamento === 'a_vista') {
-        // À vista: cria uma única parcela para o valor total na data da venda
+        // À vista: cria uma única parcela já quitada (paga) na data da venda
         const { error: parcelaError } = await supabase.from('parcelas').insert({
           venda_id: vendaId,
           numero_parcela: 1,
           total_parcelas: 1,
           valor: parseFloat(formData.valor_total) || 0,
           data_vencimento: formData.data_venda,
-          status: 'pendente',
+          status: 'pago',
+          data_pagamento: new Date().toISOString(),
           negocio_id: negocioId,
         })
         if (parcelaError) {
