@@ -22,14 +22,12 @@ export default function AppLayout({
     return null
   }
 
-  if (!hasNegocio) {
-    return null
-  }
-
   return (
     <div className="flex min-h-screen bg-gray-50">
-      <Sidebar negocioId={negocioId!} />
-      <main className="flex-1 lg:ml-0 min-w-0">{children}</main>
+      {hasNegocio && (
+        <Sidebar negocioId={negocioId!} />
+      )}
+      <main className={`flex-1 lg:ml-0 min-w-0 ${hasNegocio ? 'lg:ml-64' : ''}`}>{children}</main>
     </div>
   )
 }
