@@ -211,7 +211,7 @@ export default function ClientesPage() {
       updated_at: new Date().toISOString(),
     }
 
-    const { error: vendaError } = await supabase.from('vendas').insert([vendaPayload]).select('id')
+    const { error: vendaError, data: vendaData } = await supabase.from('vendas').insert([vendaPayload]).select('id')
 
     setSaving(false)
 
@@ -222,7 +222,7 @@ export default function ClientesPage() {
       return
     }
 
-    const vendaId = data[0].id
+    const vendaId = vendaData?.[0]?.id
 
     if (vendaFormData.metodo_pagamento === 'parcela' && vendaFormData.parcelas.length > 0) {
       const parcelasInsert = vendaFormData.parcelas.map((p, i) => ({
