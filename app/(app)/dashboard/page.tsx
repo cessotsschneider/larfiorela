@@ -88,7 +88,8 @@ async function queryDashboardData(negocioId: string) {
       .from('parcelas')
       .select('id', { count: 'exact', head: true })
       .eq('negocio_id', negocioId)
-      .neq('status', 'pago'),
+      .neq('status', 'pago')
+      .is('data_pagamento', null),
     supabase
       .from('clientes')
       .select('id', { count: 'exact', head: true })
