@@ -30,8 +30,8 @@ export default function DashboardPage() {
         .limit(10)
 
       const today = new Date()
-      const totalRevenue = data.reduce((sum, sale) => sum + parseFloat(sale.valor_total.toString()), 0)
-      const todaySales = data.reduce((sum, sale) => {
+      const totalRevenue = data?.reduce((sum, sale) => sum + parseFloat(sale.valor_total.toString()), 0) ?? 0
+      const todaySales = data?.reduce((sum, sale) => {
         const saleDate = new Date(sale.data_venda)
         return sum + (saleDate.toDateString() === today.toDateString() ? parseFloat(sale.valor_total.toString()) : 0)
       }, 0)
@@ -55,9 +55,9 @@ export default function DashboardPage() {
       setData({
         totalRevenue: parseFloat(totalRevenue.toFixed(2)),
         todaySales: parseFloat(todaySales.toFixed(2)),
-        pendingParcels: pending.length,
-        activeClients: activeClients.length,
-        totalInsumos: totalInsumos.length
+        pendingParcels: pending?.length ?? 0,
+        activeClients: activeClients.data?.length ?? 0,
+        totalInsumos: totalInsumos.data?.length ?? 0
       })
     } catch (error) {
       console.error('Erro ao buscar dados do dashboard:', error)

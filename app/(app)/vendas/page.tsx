@@ -56,9 +56,9 @@ export default function VendasPage() {
 
   const fetchVendas = async () => {
     const { data } = await supabase
-      .from('vendas')
-      .select('*, clientes(nome)')
-      .order('data_venda', { ascending: false })
+        .from('vendas')
+        .select('*, clientes(nome)')
+        .order('data_venda', { ascending: false })
     if (!data) return
 
     const vendasComClientes = data.map((v: any) => ({
@@ -147,7 +147,7 @@ export default function VendasPage() {
     const vendaData = {
       cliente_id: formData.cliente_id,
       valor_total: parseFloat(formData.valor_total),
-      metodo_pagamento: formData.metodo_pagamento,
+      metodo_pagamento: formData.metodo_pagamento as 'a_vista' | 'parcela',
       data_venda: formData.data_venda,
     }
 
@@ -283,7 +283,7 @@ export default function VendasPage() {
                 <label className="block text-sm font-medium mb-1">Método de Pagamento</label>
                 <select
                   value={formData.metodo_pagamento}
-                  onChange={(e) => setFormData({ ...formData, metodo_pagamento: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, metodo_pagamento: e.target.value as 'a_vista' | 'parcela' })}
                   className="w-full border border-gray-300 rounded px-3 py-2"
                 >
                   <option value="a_vista">À vista</option>
