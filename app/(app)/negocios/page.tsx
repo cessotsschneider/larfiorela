@@ -31,12 +31,14 @@ export default function NegociosPage() {
   })
 
   const fetchNegocios = async () => {
+    console.log('[NegociosPage] Fetching negocios...', { isAuthenticated })
     const { data, error } = await supabase
       .from('negocios')
       .select('*')
       .eq('ativo', true)
       .order('data_criacao', { ascending: false })
 
+    console.log('[NegociosPage] Supabase response:', { data, error })
     if (error) {
       setFeedbackError(formatSupabaseError('Erro ao carregar negócios', error))
     } else {
@@ -47,6 +49,7 @@ export default function NegociosPage() {
   }
 
   useEffect(() => {
+    console.log('[NegociosPage] useEffect triggered', { isAuthenticated, authLoading })
     if (isAuthenticated) {
       fetchNegocios()
     }

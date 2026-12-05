@@ -41,15 +41,20 @@ export function useAuth() {
 
   // Initialize from localStorage on mount
   useEffect(() => {
+    console.log('[useAuth] Initializing from localStorage')
     const auth = localStorage.getItem(AUTH_KEY) === 'true'
     const neg = localStorage.getItem(NEGOCIO_KEY)
+    console.log('[useAuth] localStorage values:', { auth, neg })
     setAuthState(auth)
     setNegocioId(neg)
 
     // Listen for changes
     const handleChange = () => {
-      setAuthState(localStorage.getItem(AUTH_KEY) === 'true')
-      setNegocioId(localStorage.getItem(NEGOCIO_KEY))
+      const newAuth = localStorage.getItem(AUTH_KEY) === 'true'
+      const newNeg = localStorage.getItem(NEGOCIO_KEY)
+      console.log('[useAuth] Storage event:', { newAuth, newNeg })
+      setAuthState(newAuth)
+      setNegocioId(newNeg)
     }
     window.addEventListener('storage', handleChange)
     window.addEventListener(AUTH_EVENT, handleChange)
@@ -62,6 +67,8 @@ export function useAuth() {
   const loading = authState === null
   const isAuthenticated = authState === true
   const hasNegocio = !!negocioId
+
+  console.log('[useAuth] Render:', { loading, isAuthenticated, hasNegocio, negocioId, pathname })
 
   useEffect(() => {
     if (!loading && authState === false) {
