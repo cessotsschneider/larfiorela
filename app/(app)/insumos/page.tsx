@@ -45,6 +45,43 @@ const emptyForm = {
   observacoes: '',
 }
 
+async function queryInsumosData() {
+  const [etiquetasRes, insumosRes, linksRes] = await Promise.all([
+    supabase.from('etiquetas').select('id, nome, cor').order('nome'),
+    supabase.from('insumos').select('*').order('nome'),
+    supabase.from('insumo_etiquetas').select('insumo_id, etiqueta_id'),
+  ])
+
+  if (etiquetasRes.error || insumosRes.error || linksRes.error) {
+    return { error: 'Erro ao carregar insumos ou etiquetas.', etiquetas: [], insumos: [] }
+  }
+
+  const etiquetasList = (etiquetasRes.data || []) as Etiqueta[]
+  const insumosList = (insumosRes.data || []) as InsumoRow[]
+  const linksList = (linksRes.data || []) as InsumoEtiquetaLink[]
+  const etiquetaMap = new Map(etiquetasList.map((e) => [e.id, e]))
+
+  const insumosCompletos: Insumo[] = insumosList.map((insumo) => {
+    const ids = linksList
+      .filter((l) => l.insumo_id === insumo.id)
+      .map((l) => l.etiqueta_id)
+    const tags = ids
+      .map((id) => etiquetaMap.get(id))
+      .filter((e): e is Etiqueta => Boolean(e))
+
+    return {
+      ...insumo,
+      preco_unitario: Number(insumo.preco_unitario) || 0,
+      estoque_atual: Number(insumo.estoque_atual) || 0,
+      estoque_minimo: Number(insumo.estoque_minimo) || 0,
+      etiqueta_ids: ids,
+      etiquetas: tags,
+    }
+  })
+
+  return { error: '', etiquetas: etiquetasList, insumos: insumosCompletos }
+}
+
 export default function InsumosPage() {
   const [insumos, setInsumos] = useState<Insumo[]>([])
   const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([])
@@ -65,51 +102,34 @@ export default function InsumosPage() {
   const [novaEtiquetaCor, setNovaEtiquetaCor] = useState('#D4AF37')
 
   const loadData = useCallback(async () => {
-    setFeedbackError('')
-    const [etiquetasRes, insumosRes, linksRes] = await Promise.all([
-      supabase.from('etiquetas').select('id, nome, cor').order('nome'),
-      supabase.from('insumos').select('*').order('nome'),
-      supabase.from('insumo_etiquetas').select('insumo_id, etiqueta_id'),
-    ])
-
-    if (etiquetasRes.error || insumosRes.error || linksRes.error) {
-      setFeedbackError('Erro ao carregar insumos ou etiquetas.')
-      setLoading(false)
-      return
+    const res = await queryInsumosData()
+    if (res.error) {
+      setFeedbackError(res.error)
+    } else {
+      setFeedbackError('')
+      setEtiquetas(res.etiquetas)
+      setInsumos(res.insumos)
     }
-
-    const etiquetasList = (etiquetasRes.data || []) as Etiqueta[]
-    const insumosList = (insumosRes.data || []) as InsumoRow[]
-    const linksList = (linksRes.data || []) as InsumoEtiquetaLink[]
-
-    const etiquetaMap = new Map(etiquetasList.map((e) => [e.id, e]))
-
-    const insumosCompletos: Insumo[] = insumosList.map((insumo) => {
-      const ids = linksList
-        .filter((l) => l.insumo_id === insumo.id)
-        .map((l) => l.etiqueta_id)
-      const tags = ids
-        .map((id) => etiquetaMap.get(id))
-        .filter((e): e is Etiqueta => Boolean(e))
-
-      return {
-        ...insumo,
-        preco_unitario: Number(insumo.preco_unitario) || 0,
-        estoque_atual: Number(insumo.estoque_atual) || 0,
-        estoque_minimo: Number(insumo.estoque_minimo) || 0,
-        etiqueta_ids: ids,
-        etiquetas: tags,
-      }
-    })
-
-    setEtiquetas(etiquetasList)
-    setInsumos(insumosCompletos)
     setLoading(false)
   }, [])
 
   useEffect(() => {
-    void loadData()
-  }, [loadData])
+    let active = true
+    queryInsumosData().then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else {
+        setFeedbackError('')
+        setEtiquetas(res.etiquetas)
+        setInsumos(res.insumos)
+      }
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const toggleEtiqueta = (etiquetaId: string) => {
     setSelectedEtiquetas((prev) =>

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
+import { setAuthSession } from '@/lib/auth'
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -18,7 +19,7 @@ export default function LoginPage() {
 
     try {
       if (username.trim() === 'larfiorela' && password === '120425') {
-        localStorage.setItem('larfiorela_auth', 'true')
+        setAuthSession(true)
         router.push('/dashboard')
       } else {
         throw new Error('Usuário ou senha inválidos')

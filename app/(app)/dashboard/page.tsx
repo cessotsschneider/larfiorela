@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { formatBRL, getLocalTodayISO, toDateInputValue } from '@/lib/format'
 import DashboardCard from './DashboardCard'
@@ -9,6 +9,50 @@ interface VendaResumoRow {
   valor_total: number | string
   valor_custo: number | string | null
   data_venda: string
+}
+
+async function queryDashboardData() {
+  const [vendasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
+    supabase.from('vendas').select('valor_total, valor_custo, data_venda'),
+    supabase
+      .from('parcelas')
+      .select('id', { count: 'exact', head: true })
+      .neq('status', 'pago'),
+    supabase.from('clientes').select('id', { count: 'exact', head: true }),
+    supabase.from('insumos').select('id', { count: 'exact', head: true }),
+  ])
+
+  if (vendasRes.error || pendingRes.error || clientsRes.error || insumosRes.error) {
+    return { error: 'Erro ao buscar métricas do dashboard.', data: null }
+  }
+
+  const vendas = (vendasRes.data || []) as VendaResumoRow[]
+  const todayISO = getLocalTodayISO()
+  const totalRevenue = vendas.reduce(
+    (sum, sale) => sum + (Number(sale.valor_total) || 0),
+    0
+  )
+  const totalCost = vendas.reduce(
+    (sum, sale) => sum + (Number(sale.valor_custo) || 0),
+    0
+  )
+  const todaySales = vendas.reduce((sum, sale) => {
+    return toDateInputValue(sale.data_venda) === todayISO
+      ? sum + (Number(sale.valor_total) || 0)
+      : sum
+  }, 0)
+
+  return {
+    error: '',
+    data: {
+      totalRevenue,
+      totalProfit: totalRevenue - totalCost,
+      todaySales,
+      pendingParcels: pendingRes.count ?? 0,
+      activeClients: clientsRes.count ?? 0,
+      totalInsumos: insumosRes.count ?? 0,
+    },
+  }
 }
 
 export default function DashboardPage() {
@@ -23,55 +67,22 @@ export default function DashboardPage() {
     totalInsumos: 0,
   })
 
-  const fetchDashboardData = useCallback(async () => {
-    setFeedbackError('')
-    const [vendasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
-      supabase.from('vendas').select('valor_total, valor_custo, data_venda'),
-      supabase
-        .from('parcelas')
-        .select('id', { count: 'exact', head: true })
-        .neq('status', 'pago'),
-      supabase.from('clientes').select('id', { count: 'exact', head: true }),
-      supabase.from('insumos').select('id', { count: 'exact', head: true }),
-    ])
-
-    if (vendasRes.error || pendingRes.error || clientsRes.error || insumosRes.error) {
-      setFeedbackError('Erro ao buscar métricas do dashboard.')
-      setLoading(false)
-      return
-    }
-
-    const vendas = (vendasRes.data || []) as VendaResumoRow[]
-    const todayISO = getLocalTodayISO()
-
-    const totalRevenue = vendas.reduce(
-      (sum, sale) => sum + (Number(sale.valor_total) || 0),
-      0
-    )
-    const totalCost = vendas.reduce(
-      (sum, sale) => sum + (Number(sale.valor_custo) || 0),
-      0
-    )
-    const todaySales = vendas.reduce((sum, sale) => {
-      return toDateInputValue(sale.data_venda) === todayISO
-        ? sum + (Number(sale.valor_total) || 0)
-        : sum
-    }, 0)
-
-    setData({
-      totalRevenue,
-      totalProfit: totalRevenue - totalCost,
-      todaySales,
-      pendingParcels: pendingRes.count ?? 0,
-      activeClients: clientsRes.count ?? 0,
-      totalInsumos: insumosRes.count ?? 0,
-    })
-    setLoading(false)
-  }, [])
-
   useEffect(() => {
-    void fetchDashboardData()
-  }, [fetchDashboardData])
+    let active = true
+    queryDashboardData().then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else if (res.data) {
+        setFeedbackError('')
+        setData(res.data)
+      }
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   if (loading) {
     return <div className="text-center py-8">Carregando métricas...</div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import {
   formatBRL,
@@ -46,6 +46,61 @@ function getClienteNome(
   return Array.isArray(clientes) ? clientes[0]?.nome || '-' : clientes.nome || '-'
 }
 
+async function queryRelatoriosData() {
+  const [vendasRes, insumosRes, parcelasRes] = await Promise.all([
+    supabase
+      .from('vendas')
+      .select('id, valor_total, valor_custo, metodo_pagamento, data_venda, clientes(nome)')
+      .order('data_venda', { ascending: false }),
+    supabase
+      .from('insumos')
+      .select('id, nome, estoque_atual, estoque_minimo, unidade_medida')
+      .order('nome'),
+    supabase
+      .from('parcelas')
+      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, vendas(clientes(nome))')
+      .neq('status', 'pago')
+      .order('data_vencimento', { ascending: true }),
+  ])
+
+  if (vendasRes.error || insumosRes.error || parcelasRes.error) {
+    return {
+      error: 'Erro ao carregar dados de relatórios.',
+      vendas: [],
+      insumos: [],
+      parcelas: [],
+      resumo: { totalVendas: 0, totalLucro: 0, margemMedia: 0, vendasHoje: 0 },
+    }
+  }
+
+  const vendasData = (vendasRes.data || []) as VendaRelatorio[]
+  const insumosData = (insumosRes.data || []) as InsumoRelatorio[]
+  const parcelasData = (parcelasRes.data || []) as ParcelaPendente[]
+
+  const todayISO = getLocalTodayISO()
+  const totalVendas = vendasData.reduce(
+    (sum, v) => sum + (Number(v.valor_total) || 0),
+    0
+  )
+  const totalCusto = vendasData.reduce(
+    (sum, v) => sum + (Number(v.valor_custo) || 0),
+    0
+  )
+  const vendasHoje = vendasData.filter(
+    (v) => toDateInputValue(v.data_venda) === todayISO
+  ).length
+  const totalLucro = totalVendas - totalCusto
+  const margemMedia = totalVendas > 0 ? (totalLucro / totalVendas) * 100 : 0
+
+  return {
+    error: '',
+    vendas: vendasData,
+    insumos: insumosData,
+    parcelas: parcelasData,
+    resumo: { totalVendas, totalLucro, margemMedia, vendasHoje },
+  }
+}
+
 export default function RelatoriosPage() {
   const [vendas, setVendas] = useState<VendaRelatorio[]>([])
   const [insumos, setInsumos] = useState<InsumoRelatorio[]>([])
@@ -59,66 +114,25 @@ export default function RelatoriosPage() {
     vendasHoje: 0,
   })
 
-  const fetchRelatorios = useCallback(async () => {
-    setFeedbackError('')
-    const [vendasRes, insumosRes, parcelasRes] = await Promise.all([
-      supabase
-        .from('vendas')
-        .select('id, valor_total, valor_custo, metodo_pagamento, data_venda, clientes(nome)')
-        .order('data_venda', { ascending: false }),
-      supabase
-        .from('insumos')
-        .select('id, nome, estoque_atual, estoque_minimo, unidade_medida')
-        .order('nome'),
-      supabase
-        .from('parcelas')
-        .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, vendas(clientes(nome))')
-        .neq('status', 'pago')
-        .order('data_vencimento', { ascending: true }),
-    ])
-
-    if (vendasRes.error || insumosRes.error || parcelasRes.error) {
-      setFeedbackError('Erro ao carregar dados de relatórios.')
-      setLoading(false)
-      return
-    }
-
-    const vendasData = (vendasRes.data || []) as VendaRelatorio[]
-    const insumosData = (insumosRes.data || []) as InsumoRelatorio[]
-    const parcelasData = (parcelasRes.data || []) as ParcelaPendente[]
-
-    setVendas(vendasData)
-    setInsumos(insumosData)
-    setParcelasPendentes(parcelasData)
-
-    const todayISO = getLocalTodayISO()
-    const totalVendas = vendasData.reduce(
-      (sum, v) => sum + (Number(v.valor_total) || 0),
-      0
-    )
-    const totalCusto = vendasData.reduce(
-      (sum, v) => sum + (Number(v.valor_custo) || 0),
-      0
-    )
-    const vendasHoje = vendasData.filter(
-      (v) => toDateInputValue(v.data_venda) === todayISO
-    ).length
-    const totalLucro = totalVendas - totalCusto
-    const margemMedia = totalVendas > 0 ? (totalLucro / totalVendas) * 100 : 0
-
-    setResumo({
-      totalVendas,
-      totalLucro,
-      margemMedia,
-      vendasHoje,
-    })
-
-    setLoading(false)
-  }, [])
-
   useEffect(() => {
-    void fetchRelatorios()
-  }, [fetchRelatorios])
+    let active = true
+    queryRelatoriosData().then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else {
+        setFeedbackError('')
+        setVendas(res.vendas)
+        setInsumos(res.insumos)
+        setParcelasPendentes(res.parcelas)
+        setResumo(res.resumo)
+      }
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   if (loading) return <div className="text-center py-8">Carregando relatórios...</div>
 

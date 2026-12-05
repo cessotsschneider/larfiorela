@@ -67,6 +67,60 @@ function addMonthsToISO(isoDate: string, monthsToAdd: number): string {
   return `${year}-${month}-${day}`
 }
 
+async function queryVendasData() {
+  const [clientesRes, vendasRes] = await Promise.all([
+    supabase.from('clientes').select('id, nome').order('nome'),
+    supabase
+      .from('vendas')
+      .select('id, cliente_id, valor_total, valor_custo, metodo_pagamento, data_venda, observacoes, clientes(nome)')
+      .order('data_venda', { ascending: false }),
+  ])
+
+  if (clientesRes.error || vendasRes.error) {
+    return { error: 'Erro ao carregar vendas ou clientes.', clientes: [], vendas: [] }
+  }
+
+  const clientesList = (clientesRes.data || []) as ClienteOption[]
+  const vendasRows = (vendasRes.data || []) as VendaQueryRow[]
+  if (vendasRows.length === 0) {
+    return { error: '', clientes: clientesList, vendas: [] as Venda[] }
+  }
+
+  const vendaIds = vendasRows.map((v) => v.id)
+  const { data: parcelasData, error: parcelasError } = await supabase
+    .from('parcelas')
+    .select('*')
+    .in('venda_id', vendaIds)
+    .order('numero_parcela', { ascending: true })
+
+  const parcelasList = (parcelasData || []) as Parcela[]
+  const vendasCompletas: Venda[] = vendasRows.map((v) => {
+    const clienteNome = Array.isArray(v.clientes)
+      ? v.clientes[0]?.nome
+      : v.clientes?.nome
+    const vp = parcelasList.filter((p) => p.venda_id === v.id)
+    return {
+      id: v.id,
+      cliente_id: v.cliente_id,
+      cliente_nome: clienteNome || 'Desconhecido',
+      valor_total: Number(v.valor_total) || 0,
+      valor_custo: Number(v.valor_custo) || 0,
+      metodo_pagamento: v.metodo_pagamento,
+      data_venda: v.data_venda,
+      observacoes: v.observacoes || '',
+      parcelas: vp,
+      parcelas_count: vp.length,
+      parcelas_pagas: vp.filter((p) => p.status === 'pago').length,
+    }
+  })
+
+  return {
+    error: parcelasError ? 'Erro ao carregar parcelas.' : '',
+    clientes: clientesList,
+    vendas: vendasCompletas,
+  }
+}
+
 export default function VendasPage() {
   const [vendas, setVendas] = useState<Venda[]>([])
   const [clientes, setClientes] = useState<ClienteOption[]>([])
@@ -90,73 +144,37 @@ export default function VendasPage() {
   })
 
   const loadData = useCallback(async () => {
-    setFeedbackError('')
-    const [clientesRes, vendasRes] = await Promise.all([
-      supabase.from('clientes').select('id, nome').order('nome'),
-      supabase
-        .from('vendas')
-        .select('id, cliente_id, valor_total, valor_custo, metodo_pagamento, data_venda, observacoes, clientes(nome)')
-        .order('data_venda', { ascending: false }),
-    ])
-
-    if (clientesRes.error || vendasRes.error) {
-      setFeedbackError('Erro ao carregar vendas ou clientes.')
-      setLoading(false)
-      return
+    const res = await queryVendasData()
+    if (res.error) {
+      setFeedbackError(res.error)
+    } else {
+      setFeedbackError('')
     }
-
-    setClientes((clientesRes.data || []) as ClienteOption[])
-
-    const vendasRows = (vendasRes.data || []) as VendaQueryRow[]
-    if (vendasRows.length === 0) {
-      setVendas([])
-      setLoading(false)
-      return
-    }
-
-    const vendaIds = vendasRows.map((v) => v.id)
-    const { data: parcelasData, error: parcelasError } = await supabase
-      .from('parcelas')
-      .select('*')
-      .in('venda_id', vendaIds)
-      .order('numero_parcela', { ascending: true })
-
-    if (parcelasError) {
-      setFeedbackError('Erro ao carregar parcelas.')
-    }
-
-    const parcelasList = (parcelasData || []) as Parcela[]
-
-    const vendasCompletas: Venda[] = vendasRows.map((v) => {
-      const clienteNome = Array.isArray(v.clientes)
-        ? v.clientes[0]?.nome
-        : v.clientes?.nome
-      const vp = parcelasList.filter((p) => p.venda_id === v.id)
-      return {
-        id: v.id,
-        cliente_id: v.cliente_id,
-        cliente_nome: clienteNome || 'Desconhecido',
-        valor_total: Number(v.valor_total) || 0,
-        valor_custo: Number(v.valor_custo) || 0,
-        metodo_pagamento: v.metodo_pagamento,
-        data_venda: v.data_venda,
-        observacoes: v.observacoes || '',
-        parcelas: vp,
-        parcelas_count: vp.length,
-        parcelas_pagas: vp.filter((p) => p.status === 'pago').length,
-      }
-    })
-
-    setVendas(vendasCompletas)
+    setClientes(res.clientes)
+    setVendas(res.vendas)
     setParcelasModalVenda((prev) =>
-      prev ? vendasCompletas.find((v) => v.id === prev.id) || null : null
+      prev ? res.vendas.find((v) => v.id === prev.id) || null : null
     )
     setLoading(false)
   }, [])
 
   useEffect(() => {
-    void loadData()
-  }, [loadData])
+    let active = true
+    queryVendasData().then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else {
+        setFeedbackError('')
+      }
+      setClientes(res.clientes)
+      setVendas(res.vendas)
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleOpenForm = () => {
     setFeedbackError('')

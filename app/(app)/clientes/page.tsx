@@ -26,6 +26,10 @@ const emptyForm = {
   observacoes: '',
 }
 
+async function queryClientes() {
+  return supabase.from('clientes').select('*').order('nome')
+}
+
 export default function ClientesPage() {
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [busca, setBusca] = useState('')
@@ -38,23 +42,32 @@ export default function ClientesPage() {
   const [formData, setFormData] = useState(emptyForm)
 
   const fetchClientes = useCallback(async () => {
-    setFeedbackError('')
-    const { data, error } = await supabase
-      .from('clientes')
-      .select('*')
-      .order('nome')
-
+    const { data, error } = await queryClientes()
     if (error) {
       setFeedbackError('Não foi possível carregar os clientes.')
-    } else if (data) {
-      setClientes(data)
+    } else {
+      setFeedbackError('')
+      if (data) setClientes(data)
     }
     setLoading(false)
   }, [])
 
   useEffect(() => {
-    void fetchClientes()
-  }, [fetchClientes])
+    let active = true
+    queryClientes().then(({ data, error }) => {
+      if (!active) return
+      if (error) {
+        setFeedbackError('Não foi possível carregar os clientes.')
+      } else {
+        setFeedbackError('')
+        if (data) setClientes(data)
+      }
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleOpenForm = () => {
     setFeedbackError('')
