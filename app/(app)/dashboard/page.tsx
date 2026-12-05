@@ -1,8 +1,8 @@
 'use client'
 
-import { useAuth } from '@/app/lib/auth'
+import { useAuth } from '@/lib/auth'
 import { useEffect, useState } from 'react'
-import { supabase } from '@/app/lib/supabaseClient'
+import { supabase } from '@/lib/supabaseClient'
 import DashboardCard from './DashboardCard'
 
 export default function DashboardPage() {
