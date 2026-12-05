@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { useAuth } from '@/lib/auth'
+import { useSearchParams } from 'next/navigation'
 import {
   formatBRL,
   formatDateBR,
@@ -68,12 +70,13 @@ function addMonthsToISO(isoDate: string, monthsToAdd: number): string {
   return `${year}-${month}-${day}`
 }
 
-async function queryVendasData() {
+async function queryVendasData(negocioId: string) {
   const [clientesRes, vendasRes] = await Promise.all([
-    supabase.from('clientes').select('id, nome').order('nome'),
+    supabase.from('clientes').select('id, nome').eq('negocio_id', negocioId).order('nome'),
     supabase
       .from('vendas')
       .select('id, cliente_id, valor_total, valor_custo, metodo_pagamento, data_venda, observacoes, clientes(nome)')
+      .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
   ])
 
@@ -96,6 +99,7 @@ async function queryVendasData() {
   const { data: parcelasData, error: parcelasError } = await supabase
     .from('parcelas')
     .select('*')
+    .eq('negocio_id', negocioId)
     .in('venda_id', vendaIds)
     .order('numero_parcela', { ascending: true })
 
@@ -128,12 +132,13 @@ async function queryVendasData() {
 }
 
 export default function VendasPage() {
+  const { negocioId } = useAuth()
+  const searchParams = useSearchParams()
   const [vendas, setVendas] = useState<Venda[]>([])
   const [clientes, setClientes] = useState<ClienteOption[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [feedbackError, setFeedbackError] = useState('')
-
   const [openForm, setOpenForm] = useState(false)
   const [editing, setEditing] = useState(false)
   const [currentVenda, setCurrentVenda] = useState<Venda | null>(null)
@@ -150,7 +155,8 @@ export default function VendasPage() {
   })
 
   const loadData = useCallback(async () => {
-    const res = await queryVendasData()
+    if (!negocioId) return
+    const res = await queryVendasData(negocioId)
     if (res.error) {
       setFeedbackError(res.error)
     } else {
@@ -162,25 +168,26 @@ export default function VendasPage() {
       prev ? res.vendas.find((v) => v.id === prev.id) || null : null
     )
     setLoading(false)
-  }, [])
+  }, [negocioId])
 
   useEffect(() => {
-    let active = true
-    queryVendasData().then((res) => {
-      if (!active) return
-      if (res.error) {
-        setFeedbackError(res.error)
-      } else {
-        setFeedbackError('')
-      }
-      setClientes(res.clientes)
-      setVendas(res.vendas)
-      setLoading(false)
-    })
-    return () => {
-      active = false
+    if (negocioId) {
+      loadData()
     }
-  }, [])
+  }, [negocioId, loadData])
+
+  useEffect(() => {
+    const clienteId = searchParams.get('cliente_id')
+    const novoCliente = searchParams.get('novo_cliente')
+    if (clienteId || novoCliente) {
+      const targetId = clienteId || novoCliente
+      const cliente = clientes.find((c) => c.id === targetId)
+      if (cliente) {
+        handleOpenForm()
+        setFormData((prev) => ({ ...prev, cliente_id: cliente.id }))
+      }
+    }
+  }, [searchParams, clientes])
 
   const handleOpenForm = () => {
     setFeedbackError('')
@@ -272,6 +279,7 @@ export default function VendasPage() {
       metodo_pagamento: formData.metodo_pagamento,
       data_venda: formData.data_venda,
       observacoes: formData.observacoes,
+      negocio_id: negocioId,
       updated_at: new Date().toISOString(),
     }
 
@@ -308,6 +316,7 @@ export default function VendasPage() {
           data_vencimento: p.data_vencimento,
           status: p.status || 'pendente',
           data_pagamento: p.status === 'pago' ? (p.data_pagamento || new Date().toISOString()) : null,
+          negocio_id: negocioId,
         }))
         const { error: parcelasError } = await supabase
           .from('parcelas')
@@ -358,105 +367,115 @@ export default function VendasPage() {
   if (loading) return <div className="text-center py-8">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-4">
-      <div className="flex justify-between items-center mb-6">
+    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <h1 className="text-2xl font-bold text-secondary">Vendas</h1>
         <button
           type="button"
           onClick={handleOpenForm}
-          className="bg-primary text-white px-5 py-2 rounded-lg hover:bg-secondary transition cursor-pointer"
+          className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
         >
-          + Nova Venda
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+          Nova Venda
         </button>
       </div>
 
       {feedbackError && (
-        <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+        <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm" role="alert">
           {feedbackError}
         </div>
       )}
 
-      <div className="bg-white text-secondary rounded-lg shadow overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-gray-100">
-            <tr>
-              <th className="p-4">Cliente</th>
-              <th className="p-4">Valor Total</th>
-              <th className="p-4">Custo</th>
-              <th className="p-4">Pagamento</th>
-              <th className="p-4">Data</th>
-              <th className="p-4">Parcelas</th>
-              <th className="p-4">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {vendas.length === 0 ? (
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <td colSpan={7} className="p-6 text-center text-gray-500">
-                  Nenhuma venda registrada ainda.
-                </td>
+                <th className="p-4 text-sm font-medium text-gray-600">Cliente</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Valor Total</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Custo</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Pagamento</th>
+                <th className="p-4 text-sm font-medium text-gray-600">Data</th>
+                <th className="p-4 text-sm font-medium text-gray-600">Parcelas</th>
+                <th className="p-4 text-sm font-medium text-gray-600 text-right">Ações</th>
               </tr>
-            ) : (
-              vendas.map((venda) => (
-                <tr key={venda.id} className="border-b hover:bg-gray-50">
-                  <td className="p-4 font-medium">{venda.cliente_nome}</td>
-                  <td className="p-4">{formatBRL(venda.valor_total)}</td>
-                  <td className="p-4 text-gray-600">{formatBRL(venda.valor_custo)}</td>
-                  <td className="p-4">
-                    {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
-                  </td>
-                  <td className="p-4">{formatDateBR(venda.data_venda)}</td>
-                  <td className="p-4">
-                    {venda.metodo_pagamento === 'parcela' ? (
-                      <button
-                        type="button"
-                        onClick={() => setParcelasModalVenda(venda)}
-                        className="text-secondary underline hover:text-primary text-sm font-medium cursor-pointer"
-                      >
-                        {venda.parcelas_pagas}/{venda.parcelas_count} pagas
-                      </button>
-                    ) : (
-                      <span className="text-xs text-green-700 bg-green-100 px-2 py-0.5 rounded">
-                        Quitada
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-4 flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(venda)}
-                      className="text-primary hover:underline text-sm font-medium cursor-pointer"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(venda.id)}
-                      className="text-red-500 hover:underline text-sm font-medium cursor-pointer"
-                    >
-                      Excluir
-                    </button>
+            </thead>
+            <tbody>
+              {vendas.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-gray-500">
+                    Nenhuma venda registrada ainda.
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                vendas.map((venda) => (
+                  <tr key={venda.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
+                    <td className="p-4 font-medium text-secondary">{venda.cliente_nome}</td>
+                    <td className="p-4 text-secondary hidden md:table-cell">{formatBRL(venda.valor_total)}</td>
+                    <td className="p-4 text-gray-600 hidden md:table-cell">{formatBRL(venda.valor_custo)}</td>
+                    <td className="p-4 hidden lg:table-cell">
+                      {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
+                    </td>
+                    <td className="p-4 text-gray-600">{formatDateBR(venda.data_venda)}</td>
+                    <td className="p-4">
+                      {venda.metodo_pagamento === 'parcela' ? (
+                        <button
+                          type="button"
+                          onClick={() => setParcelasModalVenda(venda)}
+                          className="text-primary hover:underline text-sm font-medium cursor-pointer flex items-center gap-1"
+                        >
+                          {venda.parcelas_pagas}/{venda.parcelas_count} pagas
+                        </button>
+                      ) : (
+                        <span className="text-xs text-green-700 bg-green-100 px-2 py-0.5 rounded">Quitada</span>
+                      )}
+                    </td>
+                    <td className="p-4 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(venda)}
+                        className="px-3 py-1.5 text-xs font-medium text-secondary bg-gray-100 rounded-lg hover:bg-gray-200 transition cursor-pointer whitespace-nowrap"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(venda.id)}
+                        className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer whitespace-nowrap"
+                      >
+                        Excluir
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {openForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
-            <h2 className="text-xl font-bold mb-4">
-              {editing ? 'Editar Venda' : 'Nova Venda'}
-            </h2>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setOpenForm(false)} role="dialog" aria-modal="true" aria-labelledby="venda-form-title">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="venda-form-title" className="text-xl font-bold">{editing ? 'Editar Venda' : 'Nova Venda'}</h2>
+              <button
+                type="button"
+                onClick={() => setOpenForm(false)}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2 cursor-pointer"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Cliente *</label>
+                <label htmlFor="cliente_id" className="block text-sm font-medium mb-1">Cliente *</label>
                 <select
+                  id="cliente_id"
                   value={formData.cliente_id}
                   onChange={(e) => setFormData({ ...formData, cliente_id: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   required
                 >
                   <option value="">Selecione um cliente</option>
@@ -469,33 +488,36 @@ export default function VendasPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
+                  <label htmlFor="valor_total" className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
                   <input
+                    id="valor_total"
                     type="number"
                     step="0.01"
                     min="0"
                     value={formData.valor_total}
                     onChange={(e) => setFormData({ ...formData, valor_total: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
+                  <label htmlFor="valor_custo" className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
                   <input
+                    id="valor_custo"
                     type="number"
                     step="0.01"
                     min="0"
                     value={formData.valor_custo}
                     onChange={(e) => setFormData({ ...formData, valor_custo: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Pagamento</label>
+                  <label htmlFor="metodo_pagamento" className="block text-sm font-medium mb-1">Pagamento</label>
                   <select
+                    id="metodo_pagamento"
                     value={formData.metodo_pagamento}
                     onChange={(e) =>
                       setFormData({
@@ -503,36 +525,38 @@ export default function VendasPage() {
                         metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
                       })
                     }
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   >
                     <option value="a_vista">À vista</option>
                     <option value="parcela">Parcelado</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Data da Venda *</label>
+                  <label htmlFor="data_venda" className="block text-sm font-medium mb-1">Data da Venda *</label>
                   <input
+                    id="data_venda"
                     type="date"
                     value={formData.data_venda}
                     onChange={(e) => setFormData({ ...formData, data_venda: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Observações</label>
+                <label htmlFor="observacoes" className="block text-sm font-medium mb-1">Observações</label>
                 <textarea
+                  id="observacoes"
                   value={formData.observacoes}
                   onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   rows={2}
                 />
               </div>
 
               {formData.metodo_pagamento === 'parcela' && (
-                <div className="border-t pt-3">
+                <div className="border-t pt-4">
                   <div className="flex justify-between items-center mb-2">
                     <label className="block text-sm font-medium">Parcelas</label>
                     <button
@@ -561,7 +585,7 @@ export default function VendasPage() {
                           }
                           setFormData({ ...formData, parcelas: novo })
                         }}
-                        className="border border-gray-300 rounded px-2 py-1.5 text-sm"
+                        className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
                         placeholder="Valor"
                       />
                       <input
@@ -575,7 +599,7 @@ export default function VendasPage() {
                           }
                           setFormData({ ...formData, parcelas: novo })
                         }}
-                        className="border border-gray-300 rounded px-2 py-1.5 text-sm"
+                        className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
                         required
                       />
                       <button
@@ -594,14 +618,14 @@ export default function VendasPage() {
                 <button
                   type="button"
                   onClick={() => setOpenForm(false)}
-                  className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition cursor-pointer"
+                  className="bg-gray-100 text-secondary px-5 py-2.5 rounded-lg hover:bg-gray-200 transition cursor-pointer font-medium"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="bg-primary text-white px-6 py-2 rounded hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
+                  className="bg-primary text-white px-6 py-2.5 rounded-lg hover:bg-secondary transition disabled:opacity-50 cursor-pointer font-medium"
                 >
                   {saving ? 'Salvando...' : 'Salvar'}
                 </button>
@@ -612,11 +636,19 @@ export default function VendasPage() {
       )}
 
       {parcelasModalVenda && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-lg shadow-xl">
-            <h2 className="text-xl font-bold mb-1">
-              Parcelas — {parcelasModalVenda.cliente_nome}
-            </h2>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setParcelasModalVenda(null)} role="dialog" aria-modal="true" aria-labelledby="parcelas-modal-title">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-lg shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="parcelas-modal-title" className="text-xl font-bold">Parcelas — {parcelasModalVenda.cliente_nome}</h2>
+              <button
+                type="button"
+                onClick={() => setParcelasModalVenda(null)}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2 cursor-pointer"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
             <p className="text-sm text-gray-500 mb-4">
               Total da venda: {formatBRL(parcelasModalVenda.valor_total)} em{' '}
               {formatDateBR(parcelasModalVenda.data_venda)}
@@ -630,7 +662,7 @@ export default function VendasPage() {
                 return (
                   <div
                     key={parcela.id}
-                    className="flex items-center justify-between border rounded-lg px-4 py-3"
+                    className="flex items-center justify-between border border-gray-200 rounded-lg px-4 py-3"
                   >
                     <div>
                       <div className="font-medium text-sm">
@@ -640,9 +672,7 @@ export default function VendasPage() {
                       <div className="text-xs text-gray-500">
                         Vencimento: {formatDateBR(parcela.data_vencimento)}
                         {vencida && (
-                          <span className="ml-2 text-red-600 font-semibold">
-                            (Atrasada)
-                          </span>
+                          <span className="ml-2 text-red-600 font-semibold">(Atrasada)</span>
                         )}
                       </div>
                     </div>
@@ -660,16 +690,6 @@ export default function VendasPage() {
                   </div>
                 )
               })}
-            </div>
-
-            <div className="flex justify-end pt-4">
-              <button
-                type="button"
-                onClick={() => setParcelasModalVenda(null)}
-                className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition cursor-pointer"
-              >
-                Fechar
-              </button>
             </div>
           </div>
         </div>

@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { useAuth } from '@/lib/auth'
 import { formatSupabaseError } from '@/lib/format'
+import { getLocalTodayISO, toDateInputValue } from '@/lib/format'
 
 interface Cliente {
   id: string
@@ -27,11 +29,12 @@ const emptyForm = {
   observacoes: '',
 }
 
-async function queryClientes() {
-  return supabase.from('clientes').select('*').order('nome')
+async function queryClientes(negocioId: string) {
+  return supabase.from('clientes').select('*').eq('negocio_id', negocioId).order('nome')
 }
 
 export default function ClientesPage() {
+  const { negocioId } = useAuth()
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [busca, setBusca] = useState('')
   const [loading, setLoading] = useState(true)
@@ -41,9 +44,11 @@ export default function ClientesPage() {
   const [editing, setEditing] = useState(false)
   const [currentCliente, setCurrentCliente] = useState<Cliente | null>(null)
   const [formData, setFormData] = useState(emptyForm)
+  const [criarVendaAposSalvar, setCriarVendaAposSalvar] = useState(false)
 
   const fetchClientes = useCallback(async () => {
-    const { data, error } = await queryClientes()
+    if (!negocioId) return
+    const { data, error } = await queryClientes(negocioId)
     if (error) {
       setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', error))
     } else {
@@ -51,30 +56,23 @@ export default function ClientesPage() {
       if (data) setClientes(data)
     }
     setLoading(false)
-  }, [])
+  }, [negocioId])
 
   useEffect(() => {
-    let active = true
-    queryClientes().then(({ data, error }) => {
-      if (!active) return
-      if (error) {
-        setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', error))
-      } else {
-        setFeedbackError('')
-        if (data) setClientes(data)
-      }
-      setLoading(false)
-    })
-    return () => {
-      active = false
+    if (negocioId) {
+      fetchClientes()
     }
-  }, [])
+  }, [negocioId, fetchClientes])
 
-  const handleOpenForm = () => {
+  const handleOpenForm = (clienteParaVenda?: Cliente) => {
     setFeedbackError('')
     setEditing(false)
     setCurrentCliente(null)
     setFormData(emptyForm)
+    setCriarVendaAposSalvar(!!clienteParaVenda)
+    if (clienteParaVenda) {
+      setCurrentCliente(clienteParaVenda)
+    }
     setOpenForm(true)
   }
 
@@ -92,6 +90,7 @@ export default function ClientesPage() {
       cep: cliente.cep || '',
       observacoes: cliente.observacoes || '',
     })
+    setCriarVendaAposSalvar(false)
     setOpenForm(true)
   }
 
@@ -103,20 +102,31 @@ export default function ClientesPage() {
     const payload = {
       ...formData,
       estado: formData.estado.toUpperCase().slice(0, 2),
+      negocio_id: negocioId,
     }
 
-    const { error } =
-      editing && currentCliente
+    let clienteId = currentCliente?.id
+
+    const { error, data } =
+      editing && clienteId
         ? await supabase
             .from('clientes')
             .update({ ...payload, updated_at: new Date().toISOString() })
-            .eq('id', currentCliente.id)
-        : await supabase.from('clientes').insert([payload])
+            .eq('id', clienteId)
+            .select('id')
+        : await supabase.from('clientes').insert([payload]).select('id')
 
     setSaving(false)
 
     if (error) {
       setFeedbackError('Erro ao salvar cliente: ' + error.message)
+      return
+    }
+
+    if (data && data[0] && criarVendaAposSalvar) {
+      setOpenForm(false)
+      await fetchClientes()
+      window.location.href = `/vendas?novo_cliente=${data[0].id}`
       return
     }
 
@@ -138,6 +148,10 @@ export default function ClientesPage() {
     await fetchClientes()
   }
 
+  const handleNovaVenda = (cliente: Cliente) => {
+    window.location.href = `/vendas?cliente_id=${cliente.id}`
+  }
+
   const termo = busca.trim().toLowerCase()
   const clientesFiltrados = termo
     ? clientes.filter(
@@ -151,166 +165,224 @@ export default function ClientesPage() {
   if (loading) return <div className="text-center py-8">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-4">
+    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <h1 className="text-2xl font-bold text-secondary">Clientes</h1>
-        <div className="flex gap-3">
-          <input
-            type="text"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nome, telefone ou cidade..."
-            className="border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm w-64"
-          />
+        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <div className="relative flex-1">
+            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar por nome, telefone ou cidade..."
+              className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
+            />
+          </div>
           <button
             type="button"
-            onClick={handleOpenForm}
-            className="bg-primary text-white px-5 py-2 rounded-lg hover:bg-secondary transition cursor-pointer shrink-0"
+            onClick={() => handleOpenForm()}
+            className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
           >
-            + Novo Cliente
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+            Novo Cliente
           </button>
         </div>
       </div>
 
       {feedbackError && (
-        <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+        <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm" role="alert">
           {feedbackError}
         </div>
       )}
 
-      <div className="bg-white text-secondary rounded-lg shadow overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-gray-100">
-            <tr>
-              <th className="p-4">Nome</th>
-              <th className="p-4">Telefone</th>
-              <th className="p-4">Email</th>
-              <th className="p-4">Cidade/Estado</th>
-              <th className="p-4">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {clientesFiltrados.length === 0 ? (
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <td colSpan={5} className="p-6 text-center text-gray-500">
-                  Nenhum cliente encontrado.
-                </td>
+                <th className="p-4 text-sm font-medium text-gray-600">Nome</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Telefone</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Email</th>
+                <th className="p-4 text-sm font-medium text-gray-600 hidden xl:table-cell">Cidade/UF</th>
+                <th className="p-4 text-sm font-medium text-gray-600 text-right">Ações</th>
               </tr>
-            ) : (
-              clientesFiltrados.map((cliente) => (
-                <tr key={cliente.id} className="border-b hover:bg-gray-50">
-                  <td className="p-4 font-medium">{cliente.nome}</td>
-                  <td className="p-4">{cliente.telefone || '-'}</td>
-                  <td className="p-4">{cliente.email || '-'}</td>
-                  <td className="p-4">
-                    {cliente.cidade || '-'} / {cliente.estado || '-'}
-                  </td>
-                  <td className="p-4 flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(cliente)}
-                      className="text-primary hover:underline text-sm font-medium cursor-pointer"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(cliente.id)}
-                      className="text-red-500 hover:underline text-sm font-medium cursor-pointer"
-                    >
-                      Excluir
-                    </button>
+            </thead>
+            <tbody>
+              {clientesFiltrados.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center text-gray-500">
+                    {termo ? 'Nenhum cliente encontrado com esse termo.' : 'Nenhum cliente cadastrado ainda.'}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                clientesFiltrados.map((cliente) => (
+                  <tr key={cliente.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
+                    <td className="p-4 font-medium text-secondary">{cliente.nome}</td>
+                    <td className="p-4 text-gray-600 hidden md:table-cell">{cliente.telefone || '-'}</td>
+                    <td className="p-4 text-gray-600 hidden lg:table-cell">{cliente.email || '-'}</td>
+                    <td className="p-4 text-gray-600 hidden xl:table-cell">
+                      {cliente.cidade || '-'} / {cliente.estado || '-'}
+                    </td>
+                    <td className="p-4 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleNovaVenda(cliente)}
+                        className="px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition cursor-pointer whitespace-nowrap"
+                        title="Nova venda para este cliente"
+                      >
+                        <svg className="w-3.5 h-3.5 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+                        Venda
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(cliente)}
+                        className="px-3 py-1.5 text-xs font-medium text-secondary bg-gray-100 rounded-lg hover:bg-gray-200 transition cursor-pointer whitespace-nowrap"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(cliente.id)}
+                        className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer whitespace-nowrap"
+                      >
+                        Excluir
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {openForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
-            <h2 className="text-xl font-bold mb-4">
-              {editing ? 'Editar Cliente' : 'Novo Cliente'}
-            </h2>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setOpenForm(false)} role="dialog" aria-modal="true" aria-labelledby="cliente-form-title">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="cliente-form-title" className="text-xl font-bold">{editing ? 'Editar Cliente' : 'Novo Cliente'}</h2>
+              <button
+                type="button"
+                onClick={() => setOpenForm(false)}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2 cursor-pointer"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
+
+            {!editing && !criarVendaAposSalvar && (
+              <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={criarVendaAposSalvar}
+                    onChange={(e) => setCriarVendaAposSalvar(e.target.checked)}
+                    className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary focus:ring-2"
+                  />
+                  <span className="text-sm text-blue-800">Criar uma venda para este cliente após salvar</span>
+                </label>
+              </div>
+            )}
+
+            {criarVendaAposSalvar && currentCliente && !editing && (
+              <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
+                <p className="text-sm text-green-800 flex items-center gap-2">
+                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" /></svg>
+                  Após salvar, será redirecionado para criar a venda para <strong>{currentCliente.nome}</strong>
+                </p>
+              </div>
+            )}
+
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Nome *</label>
+                <label htmlFor="nome" className="block text-sm font-medium mb-1">Nome *</label>
                 <input
+                  id="nome"
                   type="text"
                   value={formData.nome}
                   onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   required
+                  autoFocus
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Telefone</label>
+                  <label htmlFor="telefone" className="block text-sm font-medium mb-1">Telefone</label>
                   <input
+                    id="telefone"
                     type="tel"
                     value={formData.telefone}
                     onChange={(e) => setFormData({ ...formData, telefone: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Email</label>
+                  <label htmlFor="email" className="block text-sm font-medium mb-1">Email</label>
                   <input
+                    id="email"
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Endereço</label>
+                <label htmlFor="endereco" className="block text-sm font-medium mb-1">Endereço</label>
                 <input
+                  id="endereco"
                   type="text"
                   value={formData.endereco}
                   onChange={(e) => setFormData({ ...formData, endereco: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Cidade</label>
+                  <label htmlFor="cidade" className="block text-sm font-medium mb-1">Cidade</label>
                   <input
+                    id="cidade"
                     type="text"
                     value={formData.cidade}
                     onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Estado</label>
+                  <label htmlFor="estado" className="block text-sm font-medium mb-1">Estado</label>
                   <input
+                    id="estado"
                     type="text"
                     value={formData.estado}
                     onChange={(e) => setFormData({ ...formData, estado: e.target.value.toUpperCase() })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     maxLength={2}
                     placeholder="SP"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">CEP</label>
+                  <label htmlFor="cep" className="block text-sm font-medium mb-1">CEP</label>
                   <input
+                    id="cep"
                     type="text"
                     value={formData.cep}
                     onChange={(e) => setFormData({ ...formData, cep: e.target.value })}
-                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Observações</label>
+                <label htmlFor="observacoes" className="block text-sm font-medium mb-1">Observações</label>
                 <textarea
+                  id="observacoes"
                   value={formData.observacoes}
                   onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   rows={2}
                 />
               </div>
@@ -318,14 +390,14 @@ export default function ClientesPage() {
                 <button
                   type="button"
                   onClick={() => setOpenForm(false)}
-                  className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition cursor-pointer"
+                  className="bg-gray-100 text-secondary px-5 py-2.5 rounded-lg hover:bg-gray-200 transition cursor-pointer font-medium"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="bg-primary text-white px-6 py-2 rounded hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
+                  className="bg-primary text-white px-6 py-2.5 rounded-lg hover:bg-secondary transition disabled:opacity-50 cursor-pointer font-medium"
                 >
                   {saving ? 'Salvando...' : 'Salvar'}
                 </button>

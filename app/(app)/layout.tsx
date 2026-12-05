@@ -8,12 +8,12 @@ export default function AppLayout({
 }: {
   children: React.ReactNode
 }) {
-  const { isAuthenticated, loading } = useAuth()
+  const { isAuthenticated, loading, negocioId, hasNegocio } = useAuth()
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 text-secondary">
-        Verificando acesso...
+        <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent"></div>
       </div>
     )
   }
@@ -22,10 +22,14 @@ export default function AppLayout({
     return null
   }
 
+  if (!hasNegocio) {
+    return null
+  }
+
   return (
     <div className="flex min-h-screen bg-gray-50">
-      <Sidebar />
-      <main className="flex-1 p-6 overflow-x-auto">{children}</main>
+      <Sidebar negocioId={negocioId!} />
+      <main className="flex-1 lg:ml-0 min-w-0">{children}</main>
     </div>
   )
 }
