@@ -1,38 +1,14 @@
 'use client'
 
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 
 const AUTH_KEY = 'larfiorela_auth'
 const NEGOCIO_KEY = 'larfiorela_negocio'
 const AUTH_EVENT = 'larfiorela-auth-change'
 
-function subscribe(callback: () => void) {
-  window.addEventListener('storage', callback)
-  window.addEventListener(AUTH_EVENT, callback)
-  return () => {
-    window.removeEventListener('storage', callback)
-    window.removeEventListener(AUTH_EVENT, callback)
-  }
-}
-
-function getAuthSnapshot(): boolean | null {
-  return localStorage.getItem(AUTH_KEY) === 'true'
-}
-
-function getNegocioSnapshot(): string | null {
-  return localStorage.getItem(NEGOCIO_KEY)
-}
-
-function getServerSnapshot(): boolean | null {
-  return null
-}
-
-function getNegocioServerSnapshot(): string | null {
-  return null
-}
-
 export function setAuthSession(authenticated: boolean) {
+  if (typeof window === 'undefined') return
   if (authenticated) {
     localStorage.setItem(AUTH_KEY, 'true')
   } else {
@@ -43,6 +19,7 @@ export function setAuthSession(authenticated: boolean) {
 }
 
 export function setNegocioSession(negocioId: string | null) {
+  if (typeof window === 'undefined') return
   if (negocioId) {
     localStorage.setItem(NEGOCIO_KEY, negocioId)
   } else {
@@ -52,30 +29,51 @@ export function setNegocioSession(negocioId: string | null) {
 }
 
 export function getNegocioId(): string | null {
+  if (typeof window === 'undefined') return null
   return localStorage.getItem(NEGOCIO_KEY)
 }
 
 export function useAuth() {
-  const authState = useSyncExternalStore(subscribe, getAuthSnapshot, getServerSnapshot)
-  const negocioId = useSyncExternalStore(subscribe, getNegocioSnapshot, getNegocioServerSnapshot)
+  const [authState, setAuthState] = useState<boolean | null>(null)
+  const [negocioId, setNegocioId] = useState<string | null>(null)
   const router = useRouter()
   const pathname = usePathname()
+
+  // Initialize from localStorage on mount
+  useEffect(() => {
+    const auth = localStorage.getItem(AUTH_KEY) === 'true'
+    const neg = localStorage.getItem(NEGOCIO_KEY)
+    setAuthState(auth)
+    setNegocioId(neg)
+
+    // Listen for changes
+    const handleChange = () => {
+      setAuthState(localStorage.getItem(AUTH_KEY) === 'true')
+      setNegocioId(localStorage.getItem(NEGOCIO_KEY))
+    }
+    window.addEventListener('storage', handleChange)
+    window.addEventListener(AUTH_EVENT, handleChange)
+    return () => {
+      window.removeEventListener('storage', handleChange)
+      window.removeEventListener(AUTH_EVENT, handleChange)
+    }
+  }, [])
 
   const loading = authState === null
   const isAuthenticated = authState === true
   const hasNegocio = !!negocioId
 
   useEffect(() => {
-    if (authState === false) {
+    if (!loading && authState === false) {
       router.replace('/login')
     }
-  }, [authState, router])
+  }, [loading, authState, router])
 
   useEffect(() => {
-    if (isAuthenticated && !hasNegocio && pathname !== '/negocios' && pathname !== '/login') {
+    if (!loading && isAuthenticated && !hasNegocio && pathname !== '/negocios' && pathname !== '/login') {
       router.replace('/negocios')
     }
-  }, [isAuthenticated, hasNegocio, pathname, router])
+  }, [loading, isAuthenticated, hasNegocio, pathname, router])
 
   const logout = () => {
     setAuthSession(false)
