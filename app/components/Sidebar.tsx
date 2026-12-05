@@ -48,6 +48,7 @@ export default function Sidebar({ negocioId }: SidebarProps) {
 
   return (
     <>
+      {/* Mobile menu button */}
       <button
         type="button"
         onClick={toggleSidebar}
@@ -64,6 +65,7 @@ export default function Sidebar({ negocioId }: SidebarProps) {
         </svg>
       </button>
 
+      {/* Mobile overlay */}
       {isOpen && (
         <div
           className="lg:hidden fixed inset-0 bg-black/50 z-40"
@@ -72,43 +74,44 @@ export default function Sidebar({ negocioId }: SidebarProps) {
         />
       )}
 
-        <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-56 bg-secondary text-white flex flex-col shrink-0 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+      {/* Desktop sidebar - compact and elegant */}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-[260px] bg-white text-gray-900 flex flex-col shrink-0 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } shadow-sm border-r border-gray-200`}
         aria-label="Navegação principal"
       >
-        <div className="p-4 border-b border-white/20 flex items-center gap-3">
+        <div className="p-4 border-b border-gray-100 flex items-center gap-3">
           <div className="w-10 h-10 rounded-full overflow-hidden border border-primary bg-white shrink-0">
             <Image src="/logo.jpeg" alt="Lar Fiorela" width={40} height={40} className="w-full h-full object-cover scale-110" priority />
           </div>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg font-bold leading-tight truncate">Lar Fiorela</h1>
-            <p className="text-xs text-primary">Gestão de Crochê</p>
+            <h1 className="text-sm font-bold text-secondary leading-tight truncate">Lar Fiorela</h1>
+            <p className="text-xs text-gray-500">Gestão de Crochê</p>
           </div>
         </div>
 
         {negocio && (
-          <div className="px-4 py-3 border-b border-white/20">
+          <div className="px-4 py-3 border-b border-gray-100">
             <button
               type="button"
               onClick={handleSwitchNegocio}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-white/10 transition text-left cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-50 transition text-left cursor-pointer"
             >
               <div
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: negocio.cor_tema }}
               />
-              <span className="text-sm font-medium truncate">{negocio.nome}</span>
-              <svg className="ml-auto w-4 h-4 text-white/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <span className="text-xs font-medium text-secondary truncate">{negocio.nome}</span>
+              <svg className="ml-auto w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4 4m4-4l-4-4M3 21h18M3 13h18m-9 4v4m-5-4v4" />
               </svg>
             </button>
-            <p className="text-xs text-white/50 mt-1 px-3">Toque para trocar</p>
+            <p className="text-[10px] text-gray-400 mt-1 px-3">Toque para trocar</p>
           </div>
         )}
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto" role="navigation" aria-label="Menu principal">
+        <nav className="flex-1 p-2 space-y-1 overflow-y-auto" role="navigation" aria-label="Menu principal">
           {navItems.map((item) => {
             const active = pathname === item.href
             return (
@@ -116,26 +119,26 @@ export default function Sidebar({ negocioId }: SidebarProps) {
                 key={item.href}
                 href={item.href}
                 onClick={closeSidebar}
-                className={`flex items-center gap-3 px-4 py-2.5 rounded-lg transition ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg transition ${
                   active
                     ? 'bg-primary text-white font-medium'
-                    : 'hover:bg-white/10'
+                    : 'text-gray-600 hover:bg-gray-50 hover:text-secondary'
                 }`}
                 aria-current={active ? 'page' : undefined}
               >
-                <span aria-hidden="true">{item.icon}</span>
-                <span>{item.label}</span>
+                <span aria-hidden="true" className="w-5 text-center">{item.icon}</span>
+                <span className="text-sm">{item.label}</span>
               </Link>
             )
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/20 space-y-2">
+        <div className="p-3 border-t border-gray-100 space-y-2">
           {negocio && (
             <button
               type="button"
               onClick={handleSwitchNegocio}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg hover:bg-white/10 text-white/80 transition cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-50 text-secondary transition cursor-pointer text-sm"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4 4m4-4l-4-4M3 21h18M3 13h18m-9 4v4m-5-4v4" />
@@ -146,7 +149,7 @@ export default function Sidebar({ negocioId }: SidebarProps) {
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg hover:bg-red-500/20 text-red-200 transition cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg hover:bg-red-50 text-red-600 transition cursor-pointer text-sm"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
 import { formatSupabaseError } from '@/lib/format'
-import { getLocalTodayISO, toDateInputValue } from '@/lib/format'
+import { getLocalTodayISO } from '@/lib/format'
 
 interface Cliente {
   id: string
@@ -144,7 +144,6 @@ export default function ClientesPage() {
       return
     }
 
-    // Criar venda para este cliente imediatamente
     const vendaPayload = {
       cliente_id: clienteId,
       valor_total: parseFloat(vendaFormData.valor_total) || 0,
@@ -198,34 +197,23 @@ export default function ClientesPage() {
       )
     : clientes
 
-  if (loading) return <div className="text-center py-8">Carregando...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gray-50 py-6 px-4 sm:px-6 lg:px-8">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-secondary">Clientes</h1>
-        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <div className="relative flex-1">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-            <input
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por nome, telefone ou cidade..."
-              className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => handleOpenForm()}
-            className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-            Novo Cliente
-          </button>
+        <div>
+          <h1 className="text-2xl font-bold text-secondary">Clientes</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Gerencie sua base de clientes</p>
         </div>
+        <button
+          type="button"
+          onClick={() => handleOpenForm()}
+          className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+          Novo Cliente
+        </button>
       </div>
 
       {feedbackError && (
@@ -234,16 +222,31 @@ export default function ClientesPage() {
         </div>
       )}
 
+      {/* Busca */}
+      <div className="mb-6 relative">
+        <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input
+          type="text"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar por nome, telefone ou cidade..."
+          className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
+        />
+      </div>
+
+      {/* Tabela de clientes */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="p-4 text-sm font-medium text-gray-600">Nome</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Telefone</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Email</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden xl:table-cell">Cidade/UF</th>
-                <th className="p-4 text-sm font-medium text-gray-600 text-right">Ações</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Nome</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Telefone</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Email</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden xl:table-cell">Cidade / UF</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -259,9 +262,7 @@ export default function ClientesPage() {
                     <td className="p-4 font-medium text-secondary">{cliente.nome}</td>
                     <td className="p-4 text-gray-600 hidden md:table-cell">{cliente.telefone || '-'}</td>
                     <td className="p-4 text-gray-600 hidden lg:table-cell">{cliente.email || '-'}</td>
-                    <td className="p-4 text-gray-600 hidden xl:table-cell">
-                      {cliente.cidade || '-'} / {cliente.estado || '-'}
-                    </td>
+                    <td className="p-4 text-gray-600 hidden xl:table-cell">{cliente.cidade || '-'} / {cliente.estado || '-'}</td>
                     <td className="p-4 flex items-center justify-end gap-2">
                       <button
                         type="button"
@@ -295,6 +296,7 @@ export default function ClientesPage() {
         </div>
       </div>
 
+      {/* Modal de cadastro */}
       {openForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setOpenForm(false)} role="dialog" aria-modal="true" aria-labelledby="cliente-form-title">
           <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
@@ -335,7 +337,7 @@ export default function ClientesPage() {
 
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label htmlFor="nome" className="block text-sm font-medium mb-1">Nome do Cliente *</label>
+                <label htmlFor="nome" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Nome do Cliente *</label>
                 <input
                   id="nome"
                   type="text"
@@ -348,7 +350,7 @@ export default function ClientesPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="telefone" className="block text-sm font-medium mb-1">Telefone</label>
+                  <label htmlFor="telefone" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Telefone</label>
                   <input
                     id="telefone"
                     type="tel"
@@ -358,7 +360,7 @@ export default function ClientesPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium mb-1">Email</label>
+                  <label htmlFor="email" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Email</label>
                   <input
                     id="email"
                     type="email"
@@ -369,7 +371,7 @@ export default function ClientesPage() {
                 </div>
               </div>
               <div>
-                <label htmlFor="endereco" className="block text-sm font-medium mb-1">Endereço</label>
+                <label htmlFor="endereco" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Endereço</label>
                 <input
                   id="endereco"
                   type="text"
@@ -380,7 +382,7 @@ export default function ClientesPage() {
               </div>
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label htmlFor="cidade" className="block text-sm font-medium mb-1">Cidade</label>
+                  <label htmlFor="cidade" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Cidade</label>
                   <input
                     id="cidade"
                     type="text"
@@ -390,7 +392,7 @@ export default function ClientesPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="estado" className="block text-sm font-medium mb-1">Estado</label>
+                  <label htmlFor="estado" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Estado</label>
                   <input
                     id="estado"
                     type="text"
@@ -402,7 +404,7 @@ export default function ClientesPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="cep" className="block text-sm font-medium mb-1">CEP</label>
+                  <label htmlFor="cep" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">CEP</label>
                   <input
                     id="cep"
                     type="text"
@@ -413,7 +415,7 @@ export default function ClientesPage() {
                 </div>
               </div>
               <div>
-                <label htmlFor="observacoes" className="block text-sm font-medium mb-1">Observações</label>
+                <label htmlFor="observacoes" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Observações</label>
                 <textarea
                   id="observacoes"
                   value={clienteFormData.observacoes}
@@ -425,13 +427,13 @@ export default function ClientesPage() {
 
               {!editing && criarVendaAposSalvar && (
                 <div className="border-t pt-6 mb-4">
-                  <h3 className="text-sm font-bold text-secondary mb-3 flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-secondary mb-3 flex items-center gap-2 uppercase tracking-wider">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
                     Dados da Venda
                   </h3>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label htmlFor="venda_valor_total" className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
+                      <label htmlFor="venda_valor_total" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Valor Total (R$) *</label>
                       <input
                         id="venda_valor_total"
                         type="number"
@@ -446,7 +448,7 @@ export default function ClientesPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label htmlFor="venda_metodo_pagamento" className="block text-sm font-medium mb-1">Pagamento</label>
+                      <label htmlFor="venda_metodo_pagamento" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Pagamento</label>
                       <select
                         id="venda_metodo_pagamento"
                         value={vendaFormData.metodo_pagamento}
@@ -463,7 +465,7 @@ export default function ClientesPage() {
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="venda_data_venda" className="block text-sm font-medium mb-1">Data da Venda *</label>
+                      <label htmlFor="venda_data_venda" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Data da Venda *</label>
                       <input
                         id="venda_data_venda"
                         type="date"
@@ -475,7 +477,7 @@ export default function ClientesPage() {
                     </div>
                   </div>
                   <div>
-                    <label htmlFor="venda_observacoes" className="block text-sm font-medium mb-1">Observações da Venda</label>
+                    <label htmlFor="venda_observacoes" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Observações da Venda</label>
                     <textarea
                       id="venda_observacoes"
                       value={vendaFormData.observacoes}

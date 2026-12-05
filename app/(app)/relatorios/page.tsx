@@ -215,7 +215,7 @@ export default function RelatoriosPage() {
     }
   }, [negocioId])
 
-  if (loading) return <div className="text-center py-8">Carregando relatórios...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando relatórios...</div>
 
   const saudeClass = resumo.lucroMes >= 0 ? 'text-green-600 bg-green-50 border-green-200' : 'text-red-600 bg-red-50 border-red-200'
   const saudeLabel = resumo.lucroMes >= 0 ? 'Saudável' : 'Prejuízo'
@@ -226,8 +226,13 @@ export default function RelatoriosPage() {
   )
 
   return (
-    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
-      <h1 className="text-2xl font-bold text-secondary mb-6">Relatórios Financeiros</h1>
+    <div className="min-h-screen bg-gray-50 py-6 px-4 sm:px-6 lg:px-8">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-secondary">Relatórios Financeiros</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Acompanhe a saúde do seu negócio</p>
+        </div>
+      </div>
 
       {feedbackError && (
         <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm" role="alert">
@@ -316,12 +321,12 @@ export default function RelatoriosPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-100">
-                  <th className="p-4 font-medium text-gray-600">Cliente</th>
-                  <th className="p-4 font-medium text-gray-600 text-right">Valor</th>
-                  <th className="p-4 font-medium text-gray-600">Data</th>
-                  <th className="p-4 font-medium text-gray-600">Método</th>
-                </tr>
+              <tr className="bg-gray-50 border-b border-gray-100">
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Método</th>
+              </tr>
               </thead>
               <tbody>
                 {vendas.length === 0 ? (
@@ -353,11 +358,11 @@ export default function RelatoriosPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-100">
-                  <th className="p-4 font-medium text-gray-600">Insumo</th>
-                  <th className="p-4 font-medium text-gray-600 text-right">Valor</th>
-                  <th className="p-4 font-medium text-gray-600">Data</th>
-                </tr>
+              <tr className="bg-gray-50 border-b border-gray-100">
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Insumo</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+              </tr>
               </thead>
               <tbody>
                 {compras.length === 0 ? (
@@ -387,11 +392,11 @@ export default function RelatoriosPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="p-4 font-medium text-gray-600">Cliente</th>
-                <th className="p-4 font-medium text-gray-600">Parcela</th>
-                <th className="p-4 font-medium text-gray-600 text-right">Valor</th>
-                <th className="p-4 font-medium text-gray-600">Vencimento</th>
-                <th className="p-4 font-medium text-gray-600">Status</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Parcela</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Vencimento</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
               </tr>
             </thead>
             <tbody>

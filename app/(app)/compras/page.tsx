@@ -208,29 +208,44 @@ export default function ComprasPage() {
 
   const totalGeral = compras.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
 
-  if (loading) return <div className="text-center py-8">Carregando...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gray-50 py-6 px-4 sm:px-6 lg:px-8">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-secondary">Compras de Insumos</h1>
-        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 min-w-[200px]">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-            <input
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por insumo ou fornecedor..."
-              className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
-            />
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-secondary">Compras de Insumos</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Controle seus gastos com materiais</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleOpenForm}
+          className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+          Nova Compra
+        </button>
+      </div>
+
+      {/* Busca e filtro */}
+      <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="relative">
+          <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar por insumo ou fornecedor..."
+            className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
+          />
+        </div>
+        <div className="lg:col-span-1">
           <select
             value={filtroMes}
             onChange={(e) => setFiltroMes(e.target.value)}
-            className="border border-gray-300 bg-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary min-w-[160px]"
+            className="w-full border border-gray-300 bg-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           >
             <option value="">Todos os meses</option>
             {historicoMeses.slice().reverse().map((m) => (
@@ -239,14 +254,6 @@ export default function ComprasPage() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={handleOpenForm}
-            className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-            Nova Compra
-          </button>
         </div>
       </div>
 
@@ -272,13 +279,13 @@ export default function ComprasPage() {
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="p-4 text-sm font-medium text-gray-600">Insumo</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Qtd</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Unid.</th>
-                <th className="p-4 text-sm font-medium text-gray-600">Valor</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Fornecedor</th>
-                <th className="p-4 text-sm font-medium text-gray-600">Data</th>
-                <th className="p-4 text-sm font-medium text-gray-600 text-right">Ações</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Insumo</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Qtd</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Unid.</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Valor</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Fornecedor</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
               </tr>
             </thead>
             <tbody>

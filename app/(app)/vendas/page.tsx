@@ -357,12 +357,15 @@ export default function VendasPage() {
     await loadData()
   }
 
-  if (loading) return <div className="text-center py-8">Carregando...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gray-50 py-6 px-4 sm:px-6 lg:px-8">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
-        <h1 className="text-2xl font-bold text-secondary">Vendas</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-secondary">Vendas</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Gerencie suas vendas e parcelas</p>
+        </div>
         <button
           type="button"
           onClick={handleOpenForm}
@@ -384,12 +387,12 @@ export default function VendasPage() {
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="p-4 text-sm font-medium text-gray-600">Cliente</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Valor Total</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Pagamento</th>
-                <th className="p-4 text-sm font-medium text-gray-600">Data</th>
-                <th className="p-4 text-sm font-medium text-gray-600">Parcelas</th>
-                <th className="p-4 text-sm font-medium text-gray-600 text-right">Ações</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Valor Total</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Pagamento</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Parcelas</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
               </tr>
             </thead>
             <tbody>

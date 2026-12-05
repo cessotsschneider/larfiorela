@@ -24,10 +24,8 @@ export default function AppLayout({
 
   return (
     <div className="flex min-h-screen bg-gray-50">
-      {hasNegocio && (
-        <Sidebar negocioId={negocioId!} />
-      )}
-      <main className={`flex-1 lg:ml-0 min-w-0 ${hasNegocio ? 'lg:ml-56' : ''}`}>{children}</main>
+      {hasNegocio && <Sidebar negocioId={negocioId!} />}
+      <main className={`flex-1 min-w-0 ${hasNegocio ? 'lg:ml-[260px]' : ''}`}>{children}</main>
     </div>
   )
 }
