@@ -85,7 +85,7 @@ export function parcelaStatusColor(status: string, dataVencimento?: string | nul
   const vencida = dataVencimento && toDateInputValue(dataVencimento) < today && status !== 'pago'
 
   if (status === 'pago') {
-    return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', label: 'Pago' }
+    return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', label: 'Quitada' }
   }
   if (vencida) {
     return { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-200', label: 'Atrasada' }
