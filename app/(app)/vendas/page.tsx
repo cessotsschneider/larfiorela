@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient'
 import {
   formatBRL,
   formatDateBR,
+  formatSupabaseError,
   getLocalTodayISO,
   toDateInputValue,
 } from '@/lib/format'
@@ -76,8 +77,13 @@ async function queryVendasData() {
       .order('data_venda', { ascending: false }),
   ])
 
-  if (clientesRes.error || vendasRes.error) {
-    return { error: 'Erro ao carregar vendas ou clientes.', clientes: [], vendas: [] }
+  const firstError = clientesRes.error || vendasRes.error
+  if (firstError) {
+    return {
+      error: formatSupabaseError('Erro ao carregar vendas ou clientes', firstError),
+      clientes: [],
+      vendas: [],
+    }
   }
 
   const clientesList = (clientesRes.data || []) as ClienteOption[]

@@ -6,14 +6,16 @@ export default function Home() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <header className="bg-secondary text-white py-6 px-4 shadow">
         <div className="max-w-5xl mx-auto flex flex-col items-center gap-3">
-          <Image
-            src="/logo.jpeg"
-            alt="Lar Fiorela"
-            width={110}
-            height={110}
-            className="rounded-full shadow-lg border-2 border-primary"
-            priority
-          />
+          <div className="w-[110px] h-[110px] rounded-full overflow-hidden shadow-lg border-2 border-primary bg-white">
+            <Image
+              src="/logo.jpeg"
+              alt="Lar Fiorela"
+              width={110}
+              height={110}
+              className="w-full h-full object-cover scale-110"
+              priority
+            />
+          </div>
         </div>
       </header>
 

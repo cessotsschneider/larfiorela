@@ -20,13 +20,15 @@ export default function Sidebar() {
   return (
     <aside className="w-64 min-h-screen bg-secondary text-white flex flex-col shrink-0">
       <div className="p-5 border-b border-white/20 flex items-center gap-3">
-        <Image
-          src="/logo.jpeg"
-          alt="Lar Fiorela"
-          width={44}
-          height={44}
-          className="rounded-full border border-primary object-cover"
-        />
+        <div className="w-11 h-11 rounded-full overflow-hidden border border-primary bg-white shrink-0">
+          <Image
+            src="/logo.jpeg"
+            alt="Lar Fiorela"
+            width={44}
+            height={44}
+            className="w-full h-full object-cover scale-110"
+          />
+        </div>
         <div>
           <h1 className="text-lg font-bold leading-tight">Lar Fiorela</h1>
           <p className="text-xs text-primary">Gestão de Crochê</p>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { formatBRL } from '@/lib/format'
+import { formatBRL, formatSupabaseError } from '@/lib/format'
 
 interface Etiqueta {
   id: string
@@ -52,8 +52,13 @@ async function queryInsumosData() {
     supabase.from('insumo_etiquetas').select('insumo_id, etiqueta_id'),
   ])
 
-  if (etiquetasRes.error || insumosRes.error || linksRes.error) {
-    return { error: 'Erro ao carregar insumos ou etiquetas.', etiquetas: [], insumos: [] }
+  const firstError = etiquetasRes.error || insumosRes.error || linksRes.error
+  if (firstError) {
+    return {
+      error: formatSupabaseError('Erro ao carregar insumos ou etiquetas', firstError),
+      etiquetas: [],
+      insumos: [],
+    }
   }
 
   const etiquetasList = (etiquetasRes.data || []) as Etiqueta[]

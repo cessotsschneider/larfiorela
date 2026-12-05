@@ -11,6 +11,20 @@ export function formatBRL(value: number | string | null | undefined): string {
 }
 
 /**
+ * Formata erros do Supabase com orientação clara quando o schema ainda não foi criado.
+ */
+export function formatSupabaseError(
+  context: string,
+  error: { code?: string | null; message?: string | null } | null | undefined
+): string {
+  if (!error) return context
+  if (error.code === 'PGRST205') {
+    return `${context}: tabelas não encontradas no Supabase. Execute o script database/schema.sql no SQL Editor do seu projeto Supabase.`
+  }
+  return error.message ? `${context}: ${error.message}` : context
+}
+
+/**
  * Retorna a data local atual no formato YYYY-MM-DD.
  */
 export function getLocalTodayISO(): string {

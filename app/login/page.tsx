@@ -35,14 +35,16 @@ export default function LoginPage() {
     <div className="min-h-screen bg-secondary flex items-center justify-center p-4">
       <div className="bg-white text-secondary p-8 rounded-2xl shadow-xl w-full max-w-md">
         <div className="text-center mb-8 flex flex-col items-center">
-          <Image
-            src="/logo.jpeg"
-            alt="Lar Fiorela"
-            width={88}
-            height={88}
-            className="rounded-full shadow mb-4 border-2 border-primary"
-            priority
-          />
+          <div className="w-[88px] h-[88px] rounded-full overflow-hidden shadow mb-4 border-2 border-primary bg-white">
+            <Image
+              src="/logo.jpeg"
+              alt="Lar Fiorela"
+              width={88}
+              height={88}
+              className="w-full h-full object-cover scale-110"
+              priority
+            />
+          </div>
           <h1 className="text-3xl font-bold mb-1 text-secondary">Lar Fiorela</h1>
           <p className="text-sm font-medium text-primary">Portal de Gerenciamento</p>
         </div>

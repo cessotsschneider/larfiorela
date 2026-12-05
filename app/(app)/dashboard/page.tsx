@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
-import { formatBRL, getLocalTodayISO, toDateInputValue } from '@/lib/format'
+import {
+  formatBRL,
+  formatSupabaseError,
+  getLocalTodayISO,
+  toDateInputValue,
+} from '@/lib/format'
 import DashboardCard from './DashboardCard'
 
 interface VendaResumoRow {
@@ -22,8 +27,13 @@ async function queryDashboardData() {
     supabase.from('insumos').select('id', { count: 'exact', head: true }),
   ])
 
-  if (vendasRes.error || pendingRes.error || clientsRes.error || insumosRes.error) {
-    return { error: 'Erro ao buscar métricas do dashboard.', data: null }
+  const firstError =
+    vendasRes.error || pendingRes.error || clientsRes.error || insumosRes.error
+  if (firstError) {
+    return {
+      error: formatSupabaseError('Erro ao buscar métricas do dashboard', firstError),
+      data: null,
+    }
   }
 
   const vendas = (vendasRes.data || []) as VendaResumoRow[]

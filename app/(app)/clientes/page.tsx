@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { formatSupabaseError } from '@/lib/format'
 
 interface Cliente {
   id: string
@@ -44,7 +45,7 @@ export default function ClientesPage() {
   const fetchClientes = useCallback(async () => {
     const { data, error } = await queryClientes()
     if (error) {
-      setFeedbackError('Não foi possível carregar os clientes.')
+      setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', error))
     } else {
       setFeedbackError('')
       if (data) setClientes(data)
@@ -57,7 +58,7 @@ export default function ClientesPage() {
     queryClientes().then(({ data, error }) => {
       if (!active) return
       if (error) {
-        setFeedbackError('Não foi possível carregar os clientes.')
+        setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', error))
       } else {
         setFeedbackError('')
         if (data) setClientes(data)

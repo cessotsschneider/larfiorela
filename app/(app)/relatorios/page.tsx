@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient'
 import {
   formatBRL,
   formatDateBR,
+  formatSupabaseError,
   getLocalTodayISO,
   toDateInputValue,
 } from '@/lib/format'
@@ -63,9 +64,10 @@ async function queryRelatoriosData() {
       .order('data_vencimento', { ascending: true }),
   ])
 
-  if (vendasRes.error || insumosRes.error || parcelasRes.error) {
+  const firstError = vendasRes.error || insumosRes.error || parcelasRes.error
+  if (firstError) {
     return {
-      error: 'Erro ao carregar dados de relatórios.',
+      error: formatSupabaseError('Erro ao carregar dados de relatórios', firstError),
       vendas: [],
       insumos: [],
       parcelas: [],
