@@ -9,6 +9,7 @@ import {
   formatSupabaseError,
   getLocalTodayISO,
   toDateInputValue,
+  whatsappLink,
 } from '@/lib/format'
 
 interface VendaRelatorio {
@@ -16,7 +17,7 @@ interface VendaRelatorio {
   valor_total: number | string
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
-  clientes: { nome: string } | { nome: string }[] | null
+  clientes: { nome: string; telefone?: string | null } | { nome: string; telefone?: string | null }[] | null
 }
 
 interface CompraRelatorio {
@@ -54,6 +55,14 @@ function getClienteNome(
   return Array.isArray(clientes) ? clientes[0]?.nome || '-' : clientes.nome || '-'
 }
 
+function getClienteTelefone(
+  clientes: { nome: string; telefone?: string | null } | { nome: string; telefone?: string | null }[] | null | undefined
+): string | null {
+  if (!clientes) return null
+  const c = Array.isArray(clientes) ? clientes[0] : clientes
+  return c?.telefone || null
+}
+
 function getMesAnoLabel(date: Date): string {
   return date.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })
 }
@@ -80,7 +89,7 @@ async function queryRelatoriosData(negocioId: string) {
   const [vendasRes, comprasRes, parcelasRes] = await Promise.all([
     supabase
       .from('vendas')
-      .select('id, valor_total, metodo_pagamento, data_venda, clientes(nome)')
+      .select('id, valor_total, metodo_pagamento, data_venda, clientes(nome, telefone)')
       .eq('negocio_id', negocioId)
       .gte('data_venda', inicioMesISO)
       .lte('data_venda', fimMesISO)
@@ -93,7 +102,7 @@ async function queryRelatoriosData(negocioId: string) {
       .lte('data_compra', fimMesCompra),
     supabase
       .from('parcelas')
-      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, vendas(clientes(nome))')
+      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, vendas(clientes(nome, telefone))')
       .eq('negocio_id', negocioId)
       .neq('status', 'pago')
       .order('data_vencimento', { ascending: true }),
@@ -106,7 +115,7 @@ async function queryRelatoriosData(negocioId: string) {
       vendas: [],
       compras: [],
       parcelas: [],
-      resumo: { totalVendas: 0, totalCompras: 0, lucroMes: 0, margemMes: 0, vendasHoje: 0 },
+      resumo: { totalVendas: 0, totalCompras: 0, lucroMes: 0, margemMes: 0, vendasHoje: 0, totalVendasParceladas: 0, valorVendasParceladas: 0, totalVendasAVista: 0 },
     }
   }
 
@@ -121,12 +130,24 @@ async function queryRelatoriosData(negocioId: string) {
   const lucroMes = totalVendas - totalCompras
   const margemMes = totalVendas > 0 ? (lucroMes / totalVendas) * 100 : 0
 
+  const vendasParceladas = vendasData.filter((v) => v.metodo_pagamento === 'parcela')
+  const vendasAVista = vendasData.filter((v) => v.metodo_pagamento === 'a_vista')
+
   return {
     error: '',
     vendas: vendasData,
     compras: comprasData,
     parcelas: parcelasData,
-    resumo: { totalVendas, totalCompras, lucroMes, margemMes, vendasHoje },
+    resumo: {
+      totalVendas,
+      totalCompras,
+      lucroMes,
+      margemMes,
+      vendasHoje,
+      totalVendasParceladas: vendasParceladas.length,
+      valorVendasParceladas: vendasParceladas.reduce((s, v) => s + (Number(v.valor_total) || 0), 0),
+      totalVendasAVista: vendasAVista.length,
+    },
   }
 }
 
@@ -143,6 +164,9 @@ export default function RelatoriosPage() {
     lucroMes: 0,
     margemMes: 0,
     vendasHoje: 0,
+    totalVendasParceladas: 0,
+    valorVendasParceladas: 0,
+    totalVendasAVista: 0,
   })
   const [historicoMeses, setHistoricoMeses] = useState<MesResumo[]>([])
 
@@ -217,9 +241,10 @@ export default function RelatoriosPage() {
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando relatórios...</div>
 
-  const saudeClass = resumo.lucroMes >= 0 ? 'text-green-600 bg-green-50 border-green-200' : 'text-red-600 bg-red-50 border-red-200'
-  const saudeLabel = resumo.lucroMes >= 0 ? 'Saudável' : 'Prejuízo'
-  const saudeIcon = resumo.lucroMes >= 0 ? (
+  const isPositive = resumo.lucroMes >= 0
+  const saudeColor = isPositive ? 'text-green-600 bg-green-50 border-green-200' : 'text-red-600 bg-red-50 border-red-200'
+  const saudeLabel = isPositive ? 'Saudável' : 'Prejuízo'
+  const saudeIcon = isPositive ? (
     <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" /></svg>
   ) : (
     <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
@@ -240,47 +265,60 @@ export default function RelatoriosPage() {
         </div>
       )}
 
+      {/* Saúde financeira */}
       <div className="mb-6 p-4 rounded-xl border flex items-center justify-between gap-4 flex-wrap"
-        style={{ backgroundColor: resumo.lucroMes >= 0 ? '#f0fdf4' : '#fef2f2', borderColor: resumo.lucroMes >= 0 ? '#bbf7d0' : '#fecaca' }}
+        style={{ backgroundColor: isPositive ? '#f0fdf4' : '#fef2f2', borderColor: isPositive ? '#bbf7d0' : '#fecaca' }}
       >
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-lg" style={{ backgroundColor: resumo.lucroMes >= 0 ? '#dcfce7' : '#fee2e2' }}>
+          <div className="p-3 rounded-lg" style={{ backgroundColor: isPositive ? '#dcfce7' : '#fee2e2' }}>
             {saudeIcon}
           </div>
           <div>
-            <p className="text-sm font-medium" style={{ color: resumo.lucroMes >= 0 ? '#166534' : '#991b1b' }}>
+            <p className="text-sm font-medium" style={{ color: isPositive ? '#166534' : '#991b1b' }}>
               Saúde Financeira do Mês: <span className="font-bold">{saudeLabel}</span>
             </p>
-            <p className="text-xs" style={{ color: resumo.lucroMes >= 0 ? '#15803d' : '#b91c1c' }}>
+            <p className="text-xs" style={{ color: isPositive ? '#15803d' : '#b91c1c' }}>
               Lucro líquido: {formatBRL(resumo.lucroMes)} | Margem: {resumo.margemMes.toFixed(1)}%
             </p>
           </div>
         </div>
         <div className="text-right">
-          <p className="text-2xl font-bold" style={{ color: resumo.lucroMes >= 0 ? '#166534' : '#991b1b' }}>
+          <p className="text-2xl font-bold" style={{ color: isPositive ? '#166534' : '#991b1b' }}>
             {formatBRL(resumo.lucroMes)}
           </p>
           <p className="text-xs text-gray-500">Lucro Líquido (Vendas - Compras de Insumos)</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+      {/* Cards principais */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-primary">
-          <p className="text-sm text-gray-600 font-medium">Faturamento do Mês</p>
+          <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Faturamento do Mês</p>
           <p className="text-2xl font-bold text-secondary mt-1">{formatBRL(resumo.totalVendas)}</p>
+          <p className="text-xs text-gray-400 mt-2">Total de vendas realizadas</p>
         </div>
         <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-blue-500">
-          <p className="text-sm text-gray-600 font-medium">Compras de Insumos</p>
+          <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Compras de Insumos</p>
           <p className="text-2xl font-bold text-secondary mt-1">{formatBRL(resumo.totalCompras)}</p>
+          <p className="text-xs text-gray-400 mt-2">Gastos com reposição no mês</p>
         </div>
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4" style={{ borderColor: resumo.lucroMes >= 0 ? '#22c55e' : '#ef4444' }}>
-          <p className="text-sm text-gray-600 font-medium">Lucro Líquido do Mês</p>
-          <p className="text-2xl font-bold text-secondary mt-1" style={{ color: resumo.lucroMes >= 0 ? '#16a34a' : '#dc2626' }}>
+        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-purple-500">
+          <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Vendas Parceladas</p>
+          <p className="text-2xl font-bold text-secondary mt-1 flex items-center gap-1">
+            {resumo.totalVendasParceladas}
+            <span className="text-xs font-medium text-gray-400">vendas</span>
+          </p>
+          <p className="text-xs text-gray-400 mt-2">{formatBRL(resumo.valorVendasParceladas)} total</p>
+        </div>
+        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-green-500">
+          <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Lucro Líquido do Mês</p>
+          <p className="text-2xl font-bold text-secondary mt-1" style={{ color: isPositive ? '#16a34a' : '#dc2626' }}>
             {formatBRL(resumo.lucroMes)}
           </p>
         </div>
       </div>
 
+      {/* Evolução */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mb-8">
         <h2 className="text-lg font-bold text-secondary mb-4">Evolução dos Últimos 12 Meses</h2>
         <div className="overflow-x-auto">
@@ -313,6 +351,7 @@ export default function RelatoriosPage() {
         </div>
       </div>
 
+      {/* Últimas vendas */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
         <div className="bg-white rounded-xl shadow-sm border border-gray-100">
           <div className="p-4 border-b border-gray-100">
@@ -321,27 +360,45 @@ export default function RelatoriosPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-              <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Método</th>
-              </tr>
+                <tr className="bg-gray-50 border-b border-gray-100">
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Método</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Contato</th>
+                </tr>
               </thead>
               <tbody>
                 {vendas.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center text-gray-500">Nenhuma venda registrada.</td>
+                    <td colSpan={5} className="p-6 text-center text-gray-500">Nenhuma venda registrada.</td>
                   </tr>
                 ) : (
                   vendas.slice(0, 10).map((venda) => {
                     const total = Number(venda.valor_total) || 0
+                    const telefone = getClienteTelefone(venda.clientes)
+                    const waLink = whatsappLink(telefone)
                     return (
                       <tr key={venda.id} className="border-b hover:bg-gray-50">
                         <td className="p-4">{getClienteNome(venda.clientes)}</td>
                         <td className="p-4 text-right">{formatBRL(total)}</td>
                         <td className="p-4">{formatDateBR(venda.data_venda)}</td>
                         <td className="p-4">{venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}</td>
+                        <td className="p-4 text-right">
+                          {waLink ? (
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline"
+                              title="WhatsApp"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path fillRule="evenodd" d="M2.016 11.494A4.5 4.5 0 013.25 9.75c0-.805.332-1.58.917-2.167a4.5 4.5 0 012.167-2.166c.805 0 1.58.332 2.167.917a4.5 4.5 0 012.166 2.166c.586.586.917 1.362.917 2.167 0 .805-.331 1.58-.916 2.166a4.5 4.5 0 01-2.167 2.167c-.805 0-1.58-.331-2.167-.916a4.5 4.5 0 01-2.166-.916zM9.75 9.75a.75.75 0 100 1.5.75.75 0 000-1.5zM12 3.25a8.75 8.75 0 110 17.5 8.75 8.75 0 010-17.5z" clipRule="evenodd" /></svg>
+                            </a>
+                          ) : (
+                            <span className="text-gray-400 text-xs">—</span>
+                          )}
+                        </td>
                       </tr>
                     )
                   })
@@ -358,11 +415,11 @@ export default function RelatoriosPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-              <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Insumo</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
-              </tr>
+                <tr className="bg-gray-50 border-b border-gray-100">
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Insumo</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                  <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                </tr>
               </thead>
               <tbody>
                 {compras.length === 0 ? (
@@ -384,6 +441,7 @@ export default function RelatoriosPage() {
         </div>
       </div>
 
+      {/* Parcelas a receber */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100">
         <div className="p-4 border-b border-gray-100">
           <h2 className="text-lg font-bold text-secondary">Parcelas a Receber ({parcelasPendentes.length})</h2>
@@ -397,17 +455,20 @@ export default function RelatoriosPage() {
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Vencimento</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Contato</th>
               </tr>
             </thead>
             <tbody>
               {parcelasPendentes.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-6 text-center text-gray-500">Nenhuma parcela pendente.</td>
+                  <td colSpan={6} className="p-6 text-center text-gray-500">Nenhuma parcela pendente.</td>
                 </tr>
               ) : (
                 parcelasPendentes.slice(0, 15).map((parcela) => {
                   const vencida = toDateInputValue(parcela.data_vencimento) < getLocalTodayISO()
                   const vendaInfo = Array.isArray(parcela.vendas) ? parcela.vendas[0] : parcela.vendas
+                  const telefone = getClienteTelefone(vendaInfo?.clientes)
+                  const waLink = whatsappLink(telefone)
                   return (
                     <tr key={parcela.id} className="border-b hover:bg-gray-50">
                       <td className="p-4">{getClienteNome(vendaInfo?.clientes)}</td>
@@ -422,6 +483,22 @@ export default function RelatoriosPage() {
                         >
                           {vencida ? 'Atrasada' : 'Pendente'}
                         </span>
+                      </td>
+                      <td className="p-4 text-right">
+                        {waLink ? (
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center justify-end gap-1"
+                            title="WhatsApp"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path fillRule="evenodd" d="M2.016 11.494A4.5 4.5 0 013.25 9.75c0-.805.332-1.58.917-2.167a4.5 4.5 0 012.167-2.166c.805 0 1.58.332 2.167.917a4.5 4.5 0 012.166 2.166c.586.586.917 1.362.917 2.167 0 .805-.331 1.58-.916 2.166a4.5 4.5 0 01-2.167 2.167c-.805 0-1.58-.331-2.167-.916a4.5 4.5 0 01-2.166-.916zM9.75 9.75a.75.75 0 100 1.5.75.75 0 000-1.5zM12 3.25a8.75 8.75 0 110 17.5 8.75 8.75 0 010-17.5z" clipRule="evenodd" /></svg>
+                            WhatsApp
+                          </a>
+                        ) : (
+                          <span className="text-gray-400 text-xs">—</span>
+                        )}
                       </td>
                     </tr>
                   )

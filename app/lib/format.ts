@@ -56,3 +56,51 @@ export function formatDateBR(dateStr: string | null | undefined): string {
   const [year, month, day] = iso.split('-')
   return `${day}/${month}/${year}`
 }
+
+/**
+ * Gera link do WhatsApp a partir de um telefone (remove máscara).
+ */
+export function whatsappLink(phone: string | null | undefined): string | null {
+  if (!phone) return null
+  const digits = phone.replace(/\D/g, '')
+  if (!digits) return null
+  return `https://wa.me/${digits}`
+}
+
+/**
+ * Retorna cor/badge com base no status de vencimento da parcela.
+ * - atrasada: vermelho
+ * - vence em até 7 dias: laranja/amarelo
+ * - vence em 8-30 dias: azul/cinza
+ * - futura (>30 dias): verde
+ * - paga: verde escuro
+ */
+export function parcelaStatusColor(status: string, dataVencimento?: string | null): {
+  bg: string
+  text: string
+  border: string
+  label: string
+} {
+  const today = getLocalTodayISO()
+  const vencida = dataVencimento && toDateInputValue(dataVencimento) < today && status !== 'pago'
+
+  if (status === 'pago') {
+    return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', label: 'Pago' }
+  }
+  if (vencida) {
+    return { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-200', label: 'Atrasada' }
+  }
+  if (dataVencimento) {
+    const venc = new Date(toDateInputValue(dataVencimento))
+    const hoje = new Date(today)
+    const diffDays = Math.ceil((venc.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
+    if (diffDays <= 7) {
+      return { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-200', label: 'Vence em breve' }
+    }
+    if (diffDays <= 30) {
+      return { bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-200', label: 'Pendente' }
+    }
+    return { bg: 'bg-green-50', text: 'text-green-600', border: 'border-green-100', label: 'Futura' }
+  }
+  return { bg: 'bg-gray-100', text: 'text-gray-600', border: 'border-gray-200', label: 'Sem data' }
+}

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
-import { formatSupabaseError } from '@/lib/format'
+import { formatSupabaseError, whatsappLink } from '@/lib/format'
 import { getLocalTodayISO } from '@/lib/format'
 
 interface Cliente {
@@ -260,7 +260,26 @@ export default function ClientesPage() {
                 clientesFiltrados.map((cliente) => (
                   <tr key={cliente.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                     <td className="p-4 font-medium text-secondary">{cliente.nome}</td>
-                    <td className="p-4 text-gray-600 hidden md:table-cell">{cliente.telefone || '-'}</td>
+                    <td className="p-4 hidden md:table-cell">
+                      {cliente.telefone ? (
+                        <div className="flex items-center gap-1">
+                          <span className="text-gray-600 text-sm">{cliente.telefone}</span>
+                          {whatsappLink(cliente.telefone) && (
+                            <a
+                              href={whatsappLink(cliente.telefone)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline p-1"
+                              title="Contatar pelo WhatsApp"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path fillRule="evenodd" d="M2.016 11.494A4.5 4.5 0 013.25 9.75c0-.805.332-1.58.917-2.167a4.5 4.5 0 012.167-2.166c.805 0 1.58.332 2.167.917a4.5 4.5 0 012.166 2.166c.586.586.917 1.362.917 2.167 0 .805-.331 1.58-.916 2.166a4.5 4.5 0 01-2.167 2.167c-.805 0-1.58-.331-2.167-.916a4.5 4.5 0 01-2.166-.916zM9.75 9.75a.75.75 0 100 1.5.75.75 0 000-1.5zM12 3.25a8.75 8.75 0 110 17.5 8.75 8.75 0 010-17.5z" clipRule="evenodd" /></svg>
+                            </a>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400 text-sm">—</span>
+                      )}
+                    </td>
                     <td className="p-4 text-gray-600 hidden lg:table-cell">{cliente.email || '-'}</td>
                     <td className="p-4 text-gray-600 hidden xl:table-cell">{cliente.cidade || '-'} / {cliente.estado || '-'}</td>
                     <td className="p-4 flex items-center justify-end gap-2">
