@@ -109,7 +109,7 @@ async function queryRelatoriosData(negocioId: string) {
       .order('data_vencimento', { ascending: true }),
     supabase
       .from('parcelas')
-      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, metodo_pagamento, vendas(id, cliente_id, clientes(nome, telefone))')
+      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, vendas(id, cliente_id, clientes(nome, telefone))')
       .eq('negocio_id', negocioId)
       .gte('data_vencimento', inicioMesCompra)
       .lte('data_vencimento', fimMesCompra),

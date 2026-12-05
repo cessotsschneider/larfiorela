@@ -80,7 +80,7 @@ async function queryDashboardData(negocioId: string) {
     supabase
       .from('parcelas')
       .select(
-        'id, venda_id, numero_parcela, total_parcelas, valor, data_vencimento, status, data_pagamento, vendas(id, cliente_id, clientes(nome))'
+        'id, venda_id, numero_parcela, total_parcelas, valor, data_vencimento, status, data_pagamento, vendas(id, cliente_id, clientes(nome, telefone))'
       )
       .eq('negocio_id', negocioId)
       .order('data_vencimento', { ascending: true }),
