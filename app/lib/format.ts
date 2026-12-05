@@ -75,16 +75,16 @@ export function whatsappLink(phone: string | null | undefined): string | null {
  * - futura (>30 dias): verde
  * - paga: verde escuro
  */
-export function parcelaStatusColor(status: string, dataVencimento?: string | null): {
+export function parcelaStatusColor(status: string, dataVencimento?: string | null, dataPagamento?: string | null): {
   bg: string
   text: string
   border: string
   label: string
 } {
   const today = getLocalTodayISO()
-  const vencida = dataVencimento && toDateInputValue(dataVencimento) < today && status !== 'pago'
+  const vencida = dataVencimento && toDateInputValue(dataVencimento) < today && status !== 'pago' && !dataPagamento
 
-  if (status === 'pago') {
+  if (status === 'pago' || dataPagamento) {
     return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', label: 'Quitada' }
   }
   if (vencida) {

@@ -144,8 +144,8 @@ async function queryDashboardData(negocioId: string) {
   const vendasAVista = vendas.filter((v) => v.metodo_pagamento === 'a_vista')
   const totalVendasAVista = vendasAVista.length
 
-  // Parcelas pendentes
-  const parcelasPendentes = parcelas.filter((p) => p.status !== 'pago')
+  // Parcelas pendentes (exclui quitadas - status 'pago' OU data_pagamento preenchido)
+  const parcelasPendentes = parcelas.filter((p) => p.status !== 'pago' && !p.data_pagamento)
 
   return {
     error: '',
@@ -418,7 +418,7 @@ export default function DashboardPage() {
                       ? venda.clientes[0]?.telefone || null
                       : venda.clientes.telefone || null
                     : null
-                  const color = parcelaStatusColor(p.status, p.data_vencimento)
+                  const color = parcelaStatusColor(p.status, p.data_vencimento, p.data_pagamento)
                   const waLink = whatsappLink(clienteTelefone)
 
                   return (
