@@ -48,6 +48,19 @@ export function toDateInputValue(dateStr: string | null | undefined): string {
 }
 
 /**
+ * Adiciona meses a uma data ISO e retorna YYYY-MM-DD.
+ */
+export function addMonthsToISO(isoDate: string, monthsToAdd: number): string {
+  const base = isoDate ? toDateInputValue(isoDate) : getLocalTodayISO()
+  const [y, m, d] = base.split('-').map(Number)
+  const dt = new Date(y, m - 1 + monthsToAdd, d)
+  const year = dt.getFullYear()
+  const month = String(dt.getMonth() + 1).padStart(2, '0')
+  const day = String(dt.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+/**
  * Formata YYYY-MM-DD ou ISO timestamp para DD/MM/YYYY sem deslocar um dia no fuso.
  */
 export function formatDateBR(dateStr: string | null | undefined): string {

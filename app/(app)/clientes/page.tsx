@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
 import { formatSupabaseError, whatsappLink } from '@/lib/format'
-import { getLocalTodayISO } from '@/lib/format'
+import { getLocalTodayISO, addMonthsToISO } from '@/lib/format'
 
 interface Cliente {
   id: string
@@ -16,6 +16,13 @@ interface Cliente {
   estado?: string | null
   cep?: string | null
   observacoes?: string | null
+}
+
+interface ParcelaFormItem {
+  valor: number
+  data_vencimento: string
+  status: 'pendente' | 'pago' | 'atrasado'
+  data_pagamento?: string | null
 }
 
 const emptyClienteForm = {
@@ -34,6 +41,9 @@ const emptyVendaForm = {
   metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
   data_venda: getLocalTodayISO(),
   observacoes: '',
+  qtd_parcelas: 1,
+  data_primeira_parcela: getLocalTodayISO(),
+  parcelas: [] as ParcelaFormItem[],
 }
 
 async function queryClientes(negocioId: string) {
@@ -72,6 +82,35 @@ export default function ClientesPage() {
     }
   }, [negocioId, fetchClientes])
 
+  // Auto-gerar parcelas quando mudar qtd_parcelas, valor_total ou data_primeira_parcela
+  useEffect(() => {
+    if (
+      vendaFormData.metodo_pagamento === 'parcela' &&
+      vendaFormData.valor_total &&
+      vendaFormData.qtd_parcelas > 0
+    ) {
+      const valorTotal = parseFloat(vendaFormData.valor_total) || 0
+      const qtd = vendaFormData.qtd_parcelas
+      const valorParcela = parseFloat((valorTotal / qtd).toFixed(2))
+
+      const novasParcelas: ParcelaFormItem[] = []
+      for (let i = 0; i < qtd; i++) {
+        novasParcelas.push({
+          valor: valorParcela,
+          data_vencimento: addMonthsToISO(vendaFormData.data_primeira_parcela, i),
+          status: 'pendente',
+          data_pagamento: null,
+        })
+      }
+      setVendaFormData((prev) => ({ ...prev, parcelas: novasParcelas }))
+    }
+  }, [
+    vendaFormData.metodo_pagamento,
+    vendaFormData.valor_total,
+    vendaFormData.qtd_parcelas,
+    vendaFormData.data_primeira_parcela,
+  ])
+
   const handleOpenForm = () => {
     setFeedbackError('')
     setEditing(false)
@@ -104,6 +143,24 @@ export default function ClientesPage() {
     e.preventDefault()
     setSaving(true)
     setFeedbackError('')
+
+    if (vendaFormData.metodo_pagamento === 'parcela') {
+      if (!vendaFormData.qtd_parcelas || vendaFormData.qtd_parcelas < 1) {
+        setSaving(false)
+        setFeedbackError('Informe a quantidade de parcelas.')
+        return
+      }
+      if (!vendaFormData.data_primeira_parcela) {
+        setSaving(false)
+        setFeedbackError('Informe a data da primeira parcela.')
+        return
+      }
+      if (vendaFormData.parcelas.some((p) => !p.data_vencimento)) {
+        setSaving(false)
+        setFeedbackError('Informe a data de vencimento de todas as parcelas.')
+        return
+      }
+    }
 
     const clientePayload = {
       ...clienteFormData,
@@ -154,7 +211,7 @@ export default function ClientesPage() {
       updated_at: new Date().toISOString(),
     }
 
-    const { error: vendaError } = await supabase.from('vendas').insert([vendaPayload])
+    const { error: vendaError } = await supabase.from('vendas').insert([vendaPayload]).select('id')
 
     setSaving(false)
 
@@ -163,6 +220,51 @@ export default function ClientesPage() {
       setOpenForm(false)
       await fetchClientes()
       return
+    }
+
+    const vendaId = data[0].id
+
+    if (vendaFormData.metodo_pagamento === 'parcela' && vendaFormData.parcelas.length > 0) {
+      const parcelasInsert = vendaFormData.parcelas.map((p, i) => ({
+        venda_id: vendaId,
+        numero_parcela: i + 1,
+        total_parcelas: vendaFormData.parcelas.length,
+        valor: p.valor,
+        data_vencimento: p.data_vencimento,
+        status: p.status || 'pendente',
+        negocio_id: negocioId,
+      }))
+      const { error: parcelasError } = await supabase.from('parcelas').insert(parcelasInsert)
+      if (parcelasError) {
+        setSaving(false)
+        setFeedbackError(
+          'Cliente e venda salvos, mas erro ao gravar parcelas: ' + parcelasError.message
+        )
+        setOpenForm(false)
+        await fetchClientes()
+        return
+      }
+    } else if (vendaFormData.metodo_pagamento === 'a_vista') {
+      // À vista: cria uma única parcela já quitada (paga) na data da venda
+      const { error: parcelaError } = await supabase.from('parcelas').insert({
+        venda_id: vendaId,
+        numero_parcela: 1,
+        total_parcelas: 1,
+        valor: parseFloat(vendaFormData.valor_total) || 0,
+        data_vencimento: vendaFormData.data_venda,
+        status: 'pago',
+        data_pagamento: new Date().toISOString(),
+        negocio_id: negocioId,
+      })
+      if (parcelaError) {
+        setSaving(false)
+        setFeedbackError(
+          'Cliente e venda salvos, mas erro ao gravar parcela: ' + parcelaError.message
+        )
+        setOpenForm(false)
+        await fetchClientes()
+        return
+      }
     }
 
     setOpenForm(false)
@@ -495,6 +597,78 @@ export default function ClientesPage() {
                       />
                     </div>
                   </div>
+
+                  {vendaFormData.metodo_pagamento === 'parcela' && (
+                    <div className="border-t pt-4 mb-4">
+                      <h3 className="text-xs font-bold text-secondary mb-3 flex items-center gap-2 uppercase tracking-wider">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                        Configurar Parcelas
+                      </h3>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="venda_qtd_parcelas" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Quantidade de Parcelas *</label>
+                          <input
+                            id="venda_qtd_parcelas"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={vendaFormData.qtd_parcelas}
+                            onChange={(e) => setVendaFormData({ ...vendaFormData, qtd_parcelas: parseInt(e.target.value) || 1 })}
+                            className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="venda_data_primeira_parcela" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Data da Primeira Parcela *</label>
+                          <input
+                            id="venda_data_primeira_parcela"
+                            type="date"
+                            value={vendaFormData.data_primeira_parcela}
+                            onChange={(e) => setVendaFormData({ ...vendaFormData, data_primeira_parcela: e.target.value })}
+                            className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-4 border-t pt-4">
+                        <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-2">
+                          Parcelas Geradas ({vendaFormData.parcelas.length})
+                        </p>
+                        <div className="space-y-2">
+                          {vendaFormData.parcelas.map((p, i) => (
+                            <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center mb-2 border-b border-gray-100 pb-2">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={p.valor}
+                                onChange={(e) => {
+                                  const novo = [...vendaFormData.parcelas]
+                                  novo[i] = { ...novo[i], valor: parseFloat(e.target.value) || 0 }
+                                  setVendaFormData({ ...vendaFormData, parcelas: novo })
+                                }}
+                                className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                                placeholder="Valor"
+                              />
+                              <input
+                                type="date"
+                                value={p.data_vencimento}
+                                onChange={(e) => {
+                                  const novo = [...vendaFormData.parcelas]
+                                  novo[i] = { ...novo[i], data_vencimento: e.target.value }
+                                  setVendaFormData({ ...vendaFormData, parcelas: novo })
+                                }}
+                                className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                                required
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label htmlFor="venda_observacoes" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Observações da Venda</label>
                     <textarea
