@@ -36,9 +36,9 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-8 sm:p-10">
           <div className="text-center mb-8">
-            <div className="mx-auto mb-5 w-20 h-20 rounded-2xl overflow-hidden shadow-lg border-2 border-primary bg-white flex items-center justify-center">
+            <div className="mx-auto mb-5 w-20 h-20 rounded-2xl overflow-hidden shadow-lg border-2 border-primary bg-transparent flex items-center justify-center">
               <Image
-                src="/logo.jpeg"
+                src="/logo.png"
                 alt="Lar Fiorela"
                 width={80}
                 height={80}

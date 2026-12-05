@@ -128,7 +128,7 @@ export default function NegociosPage() {
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-full overflow-hidden border border-primary bg-white shrink-0">
-              <Image src="/logo.jpeg" alt="Lar Fiorela" width={44} height={44} className="w-full h-full object-cover scale-110" priority />
+              <Image src="/logo.png" alt="Lar Fiorela" width={44} height={44} className="w-full h-full object-cover scale-110" priority />
             </div>
             <div>
               <h1 className="text-xl font-bold leading-tight">Lar Fiorela</h1>

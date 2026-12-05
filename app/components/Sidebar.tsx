@@ -83,7 +83,7 @@ export default function Sidebar({ negocioId }: SidebarProps) {
       >
         <div className="p-4 border-b border-gray-100 flex items-center gap-3">
           <div className="w-10 h-10 rounded-full overflow-hidden border border-primary bg-white shrink-0">
-            <Image src="/logo.jpeg" alt="Lar Fiorela" width={40} height={40} className="w-full h-full object-cover scale-110" priority />
+            <Image src="/logo.png" alt="Lar Fiorela" width={40} height={40} className="w-full h-full object-cover scale-110" priority />
           </div>
           <div className="flex-1 min-w-0">
             <h1 className="text-sm font-bold text-secondary leading-tight truncate">Lar Fiorela</h1>

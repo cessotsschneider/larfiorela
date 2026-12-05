@@ -9,7 +9,7 @@ export default function Home() {
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary bg-transparent shrink-0">
-              <Image src="/logo.jpeg" alt="Lar Fiorela" width={40} height={40} className="w-full h-full object-cover scale-110" priority />
+              <Image src="/logo.png" alt="Lar Fiorela" width={40} height={40} className="w-full h-full object-cover scale-110" priority />
             </div>
             <div>
               <h1 className="text-sm font-bold text-white leading-tight">Lar Fiorela</h1>
@@ -33,7 +33,7 @@ export default function Home() {
 
         <div className="relative z-10 max-w-5xl mx-auto text-center">
           <div className="w-16 h-16 rounded-2xl bg-transparent backdrop-blur-sm flex items-center justify-center mx-auto mb-6 border border-white/10">
-            <Image src="/logo.jpeg" alt="Lar Fiorela" width={64} height={64} className="w-full h-full object-cover scale-105" priority />
+            <Image src="/logo.png" alt="Lar Fiorela" width={64} height={64} className="w-full h-full object-cover scale-105" priority />
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-extrabold text-white mb-4 tracking-tight">
