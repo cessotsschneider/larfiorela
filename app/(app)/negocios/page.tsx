@@ -30,6 +30,8 @@ export default function NegociosPage() {
     cor_tema: '#6366F1',
   })
 
+  console.log('[NegociosPage] TOP LEVEL RENDER', { isAuthenticated, authLoading, loading, negociosCount: negocios.length })
+
   const fetchNegocios = async () => {
     console.log('[NegociosPage] Fetching negocios...', { isAuthenticated })
     const { data, error } = await supabase
@@ -53,7 +55,10 @@ export default function NegociosPage() {
     if (isAuthenticated) {
       fetchNegocios()
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, authLoading])
+
+  // Debug render
+  console.log('[NegociosPage] Render:', { isAuthenticated, loading, negociosCount: negocios.length, feedbackError })
 
   const handleOpenForm = () => {
     setFeedbackError('')
