@@ -14,8 +14,7 @@ const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: '📊' },
   { href: '/clientes', label: 'Clientes', icon: '👥' },
   { href: '/vendas', label: 'Vendas', icon: '🛍️' },
-  { href: '/insumos', label: 'Insumos', icon: '🧵' },
-  { href: '/compras', label: 'Compras', icon: '📦' },
+  { href: '/compras', label: 'Compras de Insumos', icon: '📦' },
   { href: '/relatorios', label: 'Relatórios', icon: '📈' },
 ]
 
@@ -73,8 +72,8 @@ export default function Sidebar({ negocioId }: SidebarProps) {
         />
       )}
 
-      <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-secondary text-white flex flex-col shrink-0 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+        <aside
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-56 bg-secondary text-white flex flex-col shrink-0 transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Navegação principal"

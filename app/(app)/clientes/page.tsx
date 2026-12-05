@@ -18,7 +18,7 @@ interface Cliente {
   observacoes?: string | null
 }
 
-const emptyForm = {
+const emptyClienteForm = {
   nome: '',
   telefone: '',
   email: '',
@@ -26,6 +26,14 @@ const emptyForm = {
   cidade: '',
   estado: '',
   cep: '',
+  observacoes: '',
+}
+
+const emptyVendaForm = {
+  valor_total: '',
+  valor_custo: '0',
+  metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
+  data_venda: getLocalTodayISO(),
   observacoes: '',
 }
 
@@ -43,8 +51,9 @@ export default function ClientesPage() {
   const [openForm, setOpenForm] = useState(false)
   const [editing, setEditing] = useState(false)
   const [currentCliente, setCurrentCliente] = useState<Cliente | null>(null)
-  const [formData, setFormData] = useState(emptyForm)
+  const [clienteFormData, setClienteFormData] = useState(emptyClienteForm)
   const [criarVendaAposSalvar, setCriarVendaAposSalvar] = useState(false)
+  const [vendaFormData, setVendaFormData] = useState(emptyVendaForm)
 
   const fetchClientes = useCallback(async () => {
     if (!negocioId) return
@@ -64,15 +73,13 @@ export default function ClientesPage() {
     }
   }, [negocioId, fetchClientes])
 
-  const handleOpenForm = (clienteParaVenda?: Cliente) => {
+  const handleOpenForm = () => {
     setFeedbackError('')
     setEditing(false)
     setCurrentCliente(null)
-    setFormData(emptyForm)
-    setCriarVendaAposSalvar(!!clienteParaVenda)
-    if (clienteParaVenda) {
-      setCurrentCliente(clienteParaVenda)
-    }
+    setClienteFormData(emptyClienteForm)
+    setVendaFormData(emptyVendaForm)
+    setCriarVendaAposSalvar(false)
     setOpenForm(true)
   }
 
@@ -80,7 +87,7 @@ export default function ClientesPage() {
     setFeedbackError('')
     setEditing(true)
     setCurrentCliente(cliente)
-    setFormData({
+    setClienteFormData({
       nome: cliente.nome,
       telefone: cliente.telefone || '',
       email: cliente.email || '',
@@ -99,9 +106,9 @@ export default function ClientesPage() {
     setSaving(true)
     setFeedbackError('')
 
-    const payload = {
-      ...formData,
-      estado: formData.estado.toUpperCase().slice(0, 2),
+    const clientePayload = {
+      ...clienteFormData,
+      estado: clienteFormData.estado.toUpperCase().slice(0, 2),
       negocio_id: negocioId,
     }
 
@@ -111,22 +118,53 @@ export default function ClientesPage() {
       editing && clienteId
         ? await supabase
             .from('clientes')
-            .update({ ...payload, updated_at: new Date().toISOString() })
+            .update({ ...clientePayload, updated_at: new Date().toISOString() })
             .eq('id', clienteId)
             .select('id')
-        : await supabase.from('clientes').insert([payload]).select('id')
-
-    setSaving(false)
+        : await supabase.from('clientes').insert([clientePayload]).select('id')
 
     if (error) {
+      setSaving(false)
       setFeedbackError('Erro ao salvar cliente: ' + error.message)
       return
     }
 
-    if (data && data[0] && criarVendaAposSalvar) {
+    if (!data || !data[0]) {
+      setSaving(false)
       setOpenForm(false)
       await fetchClientes()
-      window.location.href = `/vendas?novo_cliente=${data[0].id}`
+      return
+    }
+
+    clienteId = data[0].id
+
+    if (!criarVendaAposSalvar) {
+      setSaving(false)
+      setOpenForm(false)
+      await fetchClientes()
+      return
+    }
+
+    // Criar venda para este cliente imediatamente
+    const vendaPayload = {
+      cliente_id: clienteId,
+      valor_total: parseFloat(vendaFormData.valor_total) || 0,
+      valor_custo: parseFloat(vendaFormData.valor_custo) || 0,
+      metodo_pagamento: vendaFormData.metodo_pagamento,
+      data_venda: vendaFormData.data_venda,
+      observacoes: vendaFormData.observacoes,
+      negocio_id: negocioId,
+      updated_at: new Date().toISOString(),
+    }
+
+    const { error: vendaError } = await supabase.from('vendas').insert([vendaPayload])
+
+    setSaving(false)
+
+    if (vendaError) {
+      setFeedbackError('Cliente salvo, mas erro ao criar venda: ' + vendaError.message)
+      setOpenForm(false)
+      await fetchClientes()
       return
     }
 
@@ -274,7 +312,7 @@ export default function ClientesPage() {
               </button>
             </div>
 
-            {!editing && !criarVendaAposSalvar && (
+            {!editing && (
               <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -283,7 +321,7 @@ export default function ClientesPage() {
                     onChange={(e) => setCriarVendaAposSalvar(e.target.checked)}
                     className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary focus:ring-2"
                   />
-                  <span className="text-sm text-blue-800">Criar uma venda para este cliente após salvar</span>
+                  <span className="text-sm text-blue-800">Criar uma venda para este cliente imediatamente</span>
                 </label>
               </div>
             )}
@@ -292,19 +330,19 @@ export default function ClientesPage() {
               <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
                 <p className="text-sm text-green-800 flex items-center gap-2">
                   <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" /></svg>
-                  Após salvar, será redirecionado para criar a venda para <strong>{currentCliente.nome}</strong>
+                  A venda será criada para <strong>{currentCliente.nome}</strong> após salvar
                 </p>
               </div>
             )}
 
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label htmlFor="nome" className="block text-sm font-medium mb-1">Nome *</label>
+                <label htmlFor="nome" className="block text-sm font-medium mb-1">Nome do Cliente *</label>
                 <input
                   id="nome"
                   type="text"
-                  value={formData.nome}
-                  onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
+                  value={clienteFormData.nome}
+                  onChange={(e) => setClienteFormData({ ...clienteFormData, nome: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   required
                   autoFocus
@@ -316,8 +354,8 @@ export default function ClientesPage() {
                   <input
                     id="telefone"
                     type="tel"
-                    value={formData.telefone}
-                    onChange={(e) => setFormData({ ...formData, telefone: e.target.value })}
+                    value={clienteFormData.telefone}
+                    onChange={(e) => setClienteFormData({ ...clienteFormData, telefone: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -326,8 +364,8 @@ export default function ClientesPage() {
                   <input
                     id="email"
                     type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    value={clienteFormData.email}
+                    onChange={(e) => setClienteFormData({ ...clienteFormData, email: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -337,8 +375,8 @@ export default function ClientesPage() {
                 <input
                   id="endereco"
                   type="text"
-                  value={formData.endereco}
-                  onChange={(e) => setFormData({ ...formData, endereco: e.target.value })}
+                  value={clienteFormData.endereco}
+                  onChange={(e) => setClienteFormData({ ...clienteFormData, endereco: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
@@ -348,8 +386,8 @@ export default function ClientesPage() {
                   <input
                     id="cidade"
                     type="text"
-                    value={formData.cidade}
-                    onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
+                    value={clienteFormData.cidade}
+                    onChange={(e) => setClienteFormData({ ...clienteFormData, cidade: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -358,8 +396,8 @@ export default function ClientesPage() {
                   <input
                     id="estado"
                     type="text"
-                    value={formData.estado}
-                    onChange={(e) => setFormData({ ...formData, estado: e.target.value.toUpperCase() })}
+                    value={clienteFormData.estado}
+                    onChange={(e) => setClienteFormData({ ...clienteFormData, estado: e.target.value.toUpperCase() })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     maxLength={2}
                     placeholder="SP"
@@ -370,8 +408,8 @@ export default function ClientesPage() {
                   <input
                     id="cep"
                     type="text"
-                    value={formData.cep}
-                    onChange={(e) => setFormData({ ...formData, cep: e.target.value })}
+                    value={clienteFormData.cep}
+                    onChange={(e) => setClienteFormData({ ...clienteFormData, cep: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -380,12 +418,89 @@ export default function ClientesPage() {
                 <label htmlFor="observacoes" className="block text-sm font-medium mb-1">Observações</label>
                 <textarea
                   id="observacoes"
-                  value={formData.observacoes}
-                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                  value={clienteFormData.observacoes}
+                  onChange={(e) => setClienteFormData({ ...clienteFormData, observacoes: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   rows={2}
                 />
               </div>
+
+              {!editing && criarVendaAposSalvar && (
+                <div className="border-t pt-6 mb-4">
+                  <h3 className="text-sm font-bold text-secondary mb-3 flex items-center gap-2">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                    Dados da Venda
+                  </h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="venda_valor_total" className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
+                      <input
+                        id="venda_valor_total"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={vendaFormData.valor_total}
+                        onChange={(e) => setVendaFormData({ ...vendaFormData, valor_total: e.target.value })}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="venda_valor_custo" className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
+                      <input
+                        id="venda_valor_custo"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={vendaFormData.valor_custo}
+                        onChange={(e) => setVendaFormData({ ...vendaFormData, valor_custo: e.target.value })}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="venda_metodo_pagamento" className="block text-sm font-medium mb-1">Pagamento</label>
+                      <select
+                        id="venda_metodo_pagamento"
+                        value={vendaFormData.metodo_pagamento}
+                        onChange={(e) =>
+                          setVendaFormData({
+                            ...vendaFormData,
+                            metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
+                          })
+                        }
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="a_vista">À vista</option>
+                        <option value="parcela">Parcelado</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="venda_data_venda" className="block text-sm font-medium mb-1">Data da Venda *</label>
+                      <input
+                        id="venda_data_venda"
+                        type="date"
+                        value={vendaFormData.data_venda}
+                        onChange={(e) => setVendaFormData({ ...vendaFormData, data_venda: e.target.value })}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="venda_observacoes" className="block text-sm font-medium mb-1">Observações da Venda</label>
+                    <textarea
+                      id="venda_observacoes"
+                      value={vendaFormData.observacoes}
+                      onChange={(e) => setVendaFormData({ ...vendaFormData, observacoes: e.target.value })}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                      rows={2}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-4">
                 <button
                   type="button"
