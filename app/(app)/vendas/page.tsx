@@ -147,6 +147,8 @@ export default function VendasPage() {
     metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
     data_venda: getLocalTodayISO(),
     observacoes: '',
+    qtd_parcelas: 1,
+    data_primeira_parcela: getLocalTodayISO(),
     parcelas: [] as ParcelaFormItem[],
   })
 
@@ -185,6 +187,26 @@ export default function VendasPage() {
     }
   }, [searchParams, clientes])
 
+  // Auto-gerar parcelas quando mudar qtd_parcelas, valor_total ou data_primeira_parcela
+  useEffect(() => {
+    if (formData.metodo_pagamento === 'parcela' && formData.valor_total && formData.qtd_parcelas > 0) {
+      const valorTotal = parseFloat(formData.valor_total) || 0
+      const qtd = formData.qtd_parcelas
+      const valorParcela = parseFloat((valorTotal / qtd).toFixed(2))
+
+      const novasParcelas: ParcelaFormItem[] = []
+      for (let i = 0; i < qtd; i++) {
+        novasParcelas.push({
+          valor: valorParcela,
+          data_vencimento: addMonthsToISO(formData.data_primeira_parcela, i),
+          status: 'pendente',
+          data_pagamento: null,
+        })
+      }
+      setFormData((prev) => ({ ...prev, parcelas: novasParcelas }))
+    }
+  }, [formData.metodo_pagamento, formData.valor_total, formData.qtd_parcelas, formData.data_primeira_parcela])
+
   const handleOpenForm = () => {
     setFeedbackError('')
     setEditing(false)
@@ -195,6 +217,8 @@ export default function VendasPage() {
       metodo_pagamento: 'a_vista',
       data_venda: getLocalTodayISO(),
       observacoes: '',
+      qtd_parcelas: 1,
+      data_primeira_parcela: getLocalTodayISO(),
       parcelas: [],
     })
     setOpenForm(true)
@@ -210,6 +234,8 @@ export default function VendasPage() {
       metodo_pagamento: venda.metodo_pagamento,
       data_venda: toDateInputValue(venda.data_venda),
       observacoes: venda.observacoes,
+      qtd_parcelas: venda.parcelas_count,
+      data_primeira_parcela: venda.parcelas.length > 0 ? toDateInputValue(venda.parcelas[0].data_vencimento) : getLocalTodayISO(),
       parcelas: venda.parcelas.map((p) => ({
         valor: Number(p.valor) || 0,
         data_vencimento: toDateInputValue(p.data_vencimento),
@@ -220,48 +246,23 @@ export default function VendasPage() {
     setOpenForm(true)
   }
 
-  const addParcela = () => {
-    const valorTotal = parseFloat(formData.valor_total) || 0
-    const totalParcelas = formData.parcelas.length + 1
-    const valorParcela = parseFloat((valorTotal / totalParcelas).toFixed(2))
-
-    const atualizadas = formData.parcelas.map((p) => ({
-      ...p,
-      valor: valorParcela,
-    }))
-
-    atualizadas.push({
-      valor: valorParcela,
-      data_vencimento: addMonthsToISO(formData.data_venda, totalParcelas),
-      status: 'pendente',
-      data_pagamento: null,
-    })
-
-    setFormData({
-      ...formData,
-      parcelas: atualizadas,
-    })
-  }
-
-  const removeParcela = (index: number) => {
-    const novo = [...formData.parcelas]
-    novo.splice(index, 1)
-    setFormData({ ...formData, parcelas: novo })
-  }
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     setFeedbackError('')
 
-    if (formData.metodo_pagamento === 'parcela' && formData.parcelas.length === 0) {
-      setFeedbackError('Adicione pelo menos uma parcela para vendas parceladas.')
-      return
-    }
-
-    const parcelaSemData = formData.parcelas.some((p) => !p.data_vencimento)
-    if (formData.metodo_pagamento === 'parcela' && parcelaSemData) {
-      setFeedbackError('Informe a data de vencimento de todas as parcelas.')
-      return
+    if (formData.metodo_pagamento === 'parcela') {
+      if (!formData.qtd_parcelas || formData.qtd_parcelas < 1) {
+        setFeedbackError('Informe a quantidade de parcelas.')
+        return
+      }
+      if (!formData.data_primeira_parcela) {
+        setFeedbackError('Informe a data da primeira parcela.')
+        return
+      }
+      if (formData.parcelas.some((p) => !p.data_vencimento)) {
+        setFeedbackError('Informe a data de vencimento de todas as parcelas.')
+        return
+      }
     }
 
     setSaving(true)
@@ -317,6 +318,22 @@ export default function VendasPage() {
         if (parcelasError) {
           setSaving(false)
           setFeedbackError('Venda salva, mas erro ao gravar parcelas: ' + parcelasError.message)
+          return
+        }
+      } else if (formData.metodo_pagamento === 'a_vista') {
+        // À vista: cria uma única parcela para o valor total na data da venda
+        const { error: parcelaError } = await supabase.from('parcelas').insert({
+          venda_id: vendaId,
+          numero_parcela: 1,
+          total_parcelas: 1,
+          valor: parseFloat(formData.valor_total) || 0,
+          data_vencimento: formData.data_venda,
+          status: 'pendente',
+          negocio_id: negocioId,
+        })
+        if (parcelaError) {
+          setSaving(false)
+          setFeedbackError('Venda salva, mas erro ao gravar parcela: ' + parcelaError.message)
           return
         }
       }
@@ -505,6 +522,7 @@ export default function VendasPage() {
                       setFormData({
                         ...formData,
                         metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
+                        qtd_parcelas: e.target.value === 'parcela' ? (formData.qtd_parcelas || 1) : 1,
                       })
                     }
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
@@ -526,6 +544,77 @@ export default function VendasPage() {
                 </div>
               </div>
 
+              {formData.metodo_pagamento === 'parcela' && (
+                <div className="border-t pt-4 mb-4">
+                  <h3 className="text-sm font-bold text-secondary mb-3 flex items-center gap-2 uppercase tracking-wider">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                    Configurar Parcelas
+                  </h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="qtd_parcelas" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Quantidade de Parcelas *</label>
+                      <input
+                        id="qtd_parcelas"
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={formData.qtd_parcelas}
+                        onChange={(e) => setFormData({ ...formData, qtd_parcelas: parseInt(e.target.value) || 1 })}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="data_primeira_parcela" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Data da Primeira Parcela *</label>
+                      <input
+                        id="data_primeira_parcela"
+                        type="date"
+                        value={formData.data_primeira_parcela}
+                        onChange={(e) => setFormData({ ...formData, data_primeira_parcela: e.target.value })}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 border-t pt-4">
+                    <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-2">
+                      Parcelas Geradas ({formData.parcelas.length})
+                    </p>
+                    <div className="space-y-2">
+                      {formData.parcelas.map((p, i) => (
+                        <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center mb-2 border-b border-gray-100 pb-2">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={p.valor}
+                            onChange={(e) => {
+                              const novo = [...formData.parcelas]
+                              novo[i] = { ...novo[i], valor: parseFloat(e.target.value) || 0 }
+                              setFormData({ ...formData, parcelas: novo })
+                            }}
+                            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                            placeholder="Valor"
+                          />
+                          <input
+                            type="date"
+                            value={p.data_vencimento}
+                            onChange={(e) => {
+                              const novo = [...formData.parcelas]
+                              novo[i] = { ...novo[i], data_vencimento: e.target.value }
+                              setFormData({ ...formData, parcelas: novo })
+                            }}
+                            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                            required
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label htmlFor="observacoes" className="block text-sm font-medium mb-1">Observações</label>
                 <textarea
@@ -536,65 +625,6 @@ export default function VendasPage() {
                   rows={2}
                 />
               </div>
-
-              {formData.metodo_pagamento === 'parcela' && (
-                <div className="border-t pt-4">
-                  <div className="flex justify-between items-center mb-2">
-                    <label className="block text-sm font-medium">Parcelas</label>
-                    <button
-                      type="button"
-                      onClick={addParcela}
-                      className="text-primary text-sm font-medium hover:underline cursor-pointer"
-                    >
-                      + Adicionar parcela
-                    </button>
-                  </div>
-                  {formData.parcelas.map((p, i) => (
-                    <div
-                      key={i}
-                      className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center mb-2 border-b border-gray-100 pb-2"
-                    >
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={p.valor}
-                        onChange={(e) => {
-                          const novo = [...formData.parcelas]
-                          novo[i] = {
-                            ...novo[i],
-                            valor: parseFloat(e.target.value) || 0,
-                          }
-                          setFormData({ ...formData, parcelas: novo })
-                        }}
-                        className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                        placeholder="Valor"
-                      />
-                      <input
-                        type="date"
-                        value={p.data_vencimento}
-                        onChange={(e) => {
-                          const novo = [...formData.parcelas]
-                          novo[i] = {
-                            ...novo[i],
-                            data_vencimento: e.target.value,
-                          }
-                          setFormData({ ...formData, parcelas: novo })
-                        }}
-                        className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeParcela(i)}
-                        className="text-red-500 text-xs hover:underline cursor-pointer px-1"
-                      >
-                        Remover
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
 
               <div className="flex justify-end gap-2 pt-4">
                 <button

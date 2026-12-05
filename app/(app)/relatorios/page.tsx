@@ -85,8 +85,9 @@ async function queryRelatoriosData(negocioId: string) {
   const fimMesISO = fimMes.toISOString()
   const inicioMesCompra = inicioMes.toISOString().split('T')[0]
   const fimMesCompra = fimMes.toISOString().split('T')[0]
+  const todayISO = getLocalTodayISO()
 
-  const [vendasRes, comprasRes, parcelasRes] = await Promise.all([
+  const [vendasRes, comprasRes, parcelasRes, todasParcelasMes] = await Promise.all([
     supabase
       .from('vendas')
       .select('id, valor_total, metodo_pagamento, data_venda, clientes(nome, telefone)')
@@ -106,9 +107,15 @@ async function queryRelatoriosData(negocioId: string) {
       .eq('negocio_id', negocioId)
       .neq('status', 'pago')
       .order('data_vencimento', { ascending: true }),
+    supabase
+      .from('parcelas')
+      .select('id, numero_parcela, total_parcelas, valor, data_vencimento, status, metodo_pagamento, vendas(id, cliente_id, clientes(nome, telefone))')
+      .eq('negocio_id', negocioId)
+      .gte('data_vencimento', inicioMesCompra)
+      .lte('data_vencimento', fimMesCompra),
   ])
 
-  const firstError = vendasRes.error || comprasRes.error || parcelasRes.error
+  const firstError = vendasRes.error || comprasRes.error || parcelasRes.error || todasParcelasMes.error
   if (firstError) {
     return {
       error: formatSupabaseError('Erro ao carregar dados de relatórios', firstError),
@@ -122,14 +129,20 @@ async function queryRelatoriosData(negocioId: string) {
   const vendasData = (vendasRes.data || []) as VendaRelatorio[]
   const comprasData = (comprasRes.data || []) as CompraRelatorio[]
   const parcelasData = (parcelasRes.data || []) as ParcelaPendente[]
+  const parcelasMes = (todasParcelasMes.data || []) as ParcelaPendente[]
 
-  const todayISO = getLocalTodayISO()
-  const totalVendas = vendasData.reduce((sum, v) => sum + (Number(v.valor_total) || 0), 0)
+  // Faturamento do mês = soma das parcelas que vencem neste mês (não o valor_total da venda)
+  const faturamentoMes = parcelasMes.reduce((sum, p) => sum + (Number(p.valor) || 0), 0)
   const totalCompras = comprasData.reduce((sum, c) => sum + (Number(c.valor_total) || 0), 0)
-  const vendasHoje = vendasData.filter((v) => toDateInputValue(v.data_venda) === todayISO).length
-  const lucroMes = totalVendas - totalCompras
-  const margemMes = totalVendas > 0 ? (lucroMes / totalVendas) * 100 : 0
 
+  // Vendas de hoje = parcelas vencendo hoje (não pagas)
+  const vendasHoje = parcelasMes.filter((p) => toDateInputValue(p.data_vencimento) === todayISO && p.status !== 'pago').length
+
+  // Lucro = faturamento - compras
+  const lucroMes = faturamentoMes - totalCompras
+  const margemMes = faturamentoMes > 0 ? (lucroMes / faturamentoMes) * 100 : 0
+
+  // Estatísticas de vendas parceladas (contagem de vendas, não parcelas)
   const vendasParceladas = vendasData.filter((v) => v.metodo_pagamento === 'parcela')
   const vendasAVista = vendasData.filter((v) => v.metodo_pagamento === 'a_vista')
 
@@ -139,7 +152,7 @@ async function queryRelatoriosData(negocioId: string) {
     compras: comprasData,
     parcelas: parcelasData,
     resumo: {
-      totalVendas,
+      totalVendas: faturamentoMes,
       totalCompras,
       lucroMes,
       margemMes,
@@ -198,7 +211,7 @@ export default function RelatoriosPage() {
         const inicioCompra = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString().split('T')[0]
         const fimCompra = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).toISOString().split('T')[0]
 
-        const [vendasM, comprasM] = await Promise.all([
+        const [vendasM, comprasM, parcelasMes] = await Promise.all([
           supabase
             .from('vendas')
             .select('valor_total')
@@ -211,12 +224,19 @@ export default function RelatoriosPage() {
             .eq('negocio_id', negocioId)
             .gte('data_compra', inicioCompra)
             .lte('data_compra', fimCompra),
+          supabase
+            .from('parcelas')
+            .select('valor, data_vencimento')
+            .eq('negocio_id', negocioId)
+            .gte('data_vencimento', inicioCompra)
+            .lte('data_vencimento', fimCompra),
         ])
 
-        const vendasMes = (vendasM.data || []) as VendaRelatorio[]
         const comprasMes = (comprasM.data || []) as CompraRelatorio[]
+        const parcelasMesData = (parcelasMes.data || []) as any[]
 
-        const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
+        // Faturamento do mês = soma das parcelas que vencem neste mês
+        const v = parcelasMesData.reduce((s, p) => s + (Number(p.valor) || 0), 0)
         const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
         const l = v - cp
         const m = v > 0 ? (l / v) * 100 : 0
