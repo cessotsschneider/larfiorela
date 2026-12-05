@@ -145,8 +145,8 @@ async function queryDashboardData(negocioId: string) {
   const vendasAVista = vendas.filter((v) => v.metodo_pagamento === 'a_vista')
   const totalVendasAVista = vendasAVista.length
 
-  // Parcelas pendentes (exclui quitadas - status 'pago' OU data_pagamento preenchido)
-  const parcelasPendentes = parcelas.filter((p) => p.status !== 'pago' && !p.data_pagamento)
+  // Todas as parcelas (incluindo quitadas para mostrar situação)
+  const parcelasPendentes = parcelas.filter((p) => !p.data_pagamento)
 
   return {
     error: '',
