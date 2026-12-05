@@ -1,116 +1,123 @@
 'use client'
 
-import { useAuth } from '@/lib/auth'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import { formatBRL, getLocalTodayISO, toDateInputValue } from '@/lib/format'
 import DashboardCard from './DashboardCard'
 
+interface VendaResumoRow {
+  valor_total: number | string
+  valor_custo: number | string | null
+  data_venda: string
+}
+
 export default function DashboardPage() {
-  const { isAuthenticated, loading } = useAuth()
+  const [loading, setLoading] = useState(true)
+  const [feedbackError, setFeedbackError] = useState('')
   const [data, setData] = useState({
     totalRevenue: 0,
+    totalProfit: 0,
     todaySales: 0,
     pendingParcels: 0,
     activeClients: 0,
-    totalInsumos: 0
+    totalInsumos: 0,
   })
 
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchDashboardData()
-    }
-  }, [isAuthenticated])
-
-  const fetchDashboardData = async () => {
-    try {
-      const { data } = await supabase
-        .from('vendas')
-        .select('valor_total, data_venda')
-        .order('data_venda', { ascending: false })
-        .limit(10)
-
-      const today = new Date()
-      const totalRevenue = data?.reduce((sum, sale) => sum + parseFloat(sale.valor_total.toString()), 0) ?? 0
-      const todaySales = data?.reduce((sum, sale) => {
-        const saleDate = new Date(sale.data_venda)
-        return sum + (saleDate.toDateString() === today.toDateString() ? parseFloat(sale.valor_total.toString()) : 0)
-      }, 0)
-
-      const { data: pending } = await supabase
+  const fetchDashboardData = useCallback(async () => {
+    setFeedbackError('')
+    const [vendasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
+      supabase.from('vendas').select('valor_total, valor_custo, data_venda'),
+      supabase
         .from('parcelas')
-        .select('id')
-        .eq('status', 'pendente')
-        .limit(10)
+        .select('id', { count: 'exact', head: true })
+        .neq('status', 'pago'),
+      supabase.from('clientes').select('id', { count: 'exact', head: true }),
+      supabase.from('insumos').select('id', { count: 'exact', head: true }),
+    ])
 
-      const activeClients = await supabase
-        .from('clientes')
-        .select('id')
-        .limit(10)
-
-      const totalInsumos = await supabase
-        .from('insumos')
-        .select('id')
-        .limit(10)
-
-      setData({
-        totalRevenue: parseFloat(totalRevenue.toFixed(2)),
-        todaySales: parseFloat(todaySales.toFixed(2)),
-        pendingParcels: pending?.length ?? 0,
-        activeClients: activeClients.data?.length ?? 0,
-        totalInsumos: totalInsumos.data?.length ?? 0
-      })
-    } catch (error) {
-      console.error('Erro ao buscar dados do dashboard:', error)
+    if (vendasRes.error || pendingRes.error || clientsRes.error || insumosRes.error) {
+      setFeedbackError('Erro ao buscar métricas do dashboard.')
+      setLoading(false)
+      return
     }
-  }
+
+    const vendas = (vendasRes.data || []) as VendaResumoRow[]
+    const todayISO = getLocalTodayISO()
+
+    const totalRevenue = vendas.reduce(
+      (sum, sale) => sum + (Number(sale.valor_total) || 0),
+      0
+    )
+    const totalCost = vendas.reduce(
+      (sum, sale) => sum + (Number(sale.valor_custo) || 0),
+      0
+    )
+    const todaySales = vendas.reduce((sum, sale) => {
+      return toDateInputValue(sale.data_venda) === todayISO
+        ? sum + (Number(sale.valor_total) || 0)
+        : sum
+    }, 0)
+
+    setData({
+      totalRevenue,
+      totalProfit: totalRevenue - totalCost,
+      todaySales,
+      pendingParcels: pendingRes.count ?? 0,
+      activeClients: clientsRes.count ?? 0,
+      totalInsumos: insumosRes.count ?? 0,
+    })
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void fetchDashboardData()
+  }, [fetchDashboardData])
 
   if (loading) {
     return <div className="text-center py-8">Carregando métricas...</div>
   }
 
-  if (!isAuthenticated) {
-    return <div className="text-center py-8">Por favor, faça login</div>
-  }
-
   return (
-    <main className="flex flex-col items-center justify-center min-h-screen">
-      <div className="w-full max-w-4xl">
-        <h1 className="text-3xl font-bold text-secondary mb-6 text-center">
-          Dashboard
-        </h1>
+    <main className="max-w-7xl mx-auto py-4">
+      <h1 className="text-2xl font-bold text-secondary mb-6">Dashboard</h1>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <DashboardCard
-            title="Lucro Total"
-            value={data.totalRevenue}
-            unit="R$"
-            className="bg-primary/20"
-          />
-          <DashboardCard
-            title="Vendas de Hoje"
-            value={data.todaySales}
-            unit="R$"
-            className="bg-primary/20"
-          />
-          <DashboardCard
-            title="Parcelas Pendentes"
-            value={data.pendingParcels}
-            unit="un"
-            className="bg-primary/20"
-          />
-          <DashboardCard
-            title="Clientes Ativos"
-            value={data.activeClients}
-            unit="pessoas"
-            className="bg-primary/20"
-          />
-          <DashboardCard
-            title="Insumos em Estoque"
-            value={data.totalInsumos}
-            unit="itens"
-            className="bg-primary/20"
-          />
+      {feedbackError && (
+        <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+          {feedbackError}
         </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <DashboardCard
+          title="Faturamento Total"
+          value={formatBRL(data.totalRevenue)}
+          className="border-l-4 border-l-primary"
+        />
+        <DashboardCard
+          title="Lucro Total"
+          value={formatBRL(data.totalProfit)}
+          className="border-l-4 border-l-green-500"
+        />
+        <DashboardCard
+          title="Vendas de Hoje"
+          value={formatBRL(data.todaySales)}
+          className="border-l-4 border-l-accent"
+        />
+        <DashboardCard
+          title="Parcelas Pendentes"
+          value={data.pendingParcels}
+          unit="un"
+        />
+        <DashboardCard
+          title="Clientes Cadastrados"
+          value={data.activeClients}
+          unit="clientes"
+        />
+        <DashboardCard
+          title="Insumos Cadastrados"
+          value={data.totalInsumos}
+          unit="itens"
+        />
       </div>
     </main>
   )

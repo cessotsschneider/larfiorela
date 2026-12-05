@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { supabase } from '@/lib/supabaseClient'
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -17,7 +17,7 @@ export default function LoginPage() {
     setLoading(true)
 
     try {
-      if (username === 'larfiorela' && password === '120425') {
+      if (username.trim() === 'larfiorela' && password === '120425') {
         localStorage.setItem('larfiorela_auth', 'true')
         router.push('/dashboard')
       } else {
@@ -31,11 +31,19 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-primary text-white flex items-center justify-center">
-      <div className="bg-white text-secondary p-8 rounded-lg shadow-lg w-full max-w-md">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold mb-4 text-primary">Lar Fiorela</h1>
-          <p className="text-xl text-primary">Portal de Gerenciamento</p>
+    <div className="min-h-screen bg-secondary flex items-center justify-center p-4">
+      <div className="bg-white text-secondary p-8 rounded-2xl shadow-xl w-full max-w-md">
+        <div className="text-center mb-8 flex flex-col items-center">
+          <Image
+            src="/logo.jpeg"
+            alt="Lar Fiorela"
+            width={88}
+            height={88}
+            className="rounded-full shadow mb-4 border-2 border-primary"
+            priority
+          />
+          <h1 className="text-3xl font-bold mb-1 text-secondary">Lar Fiorela</h1>
+          <p className="text-sm font-medium text-primary">Portal de Gerenciamento</p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">
@@ -45,8 +53,10 @@ export default function LoginPage() {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full px-4 py-2 border border-secondary rounded-lg focus:ring-2 focus:ring-primary mb-2"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
               placeholder="larfiorela"
+              autoComplete="username"
+              required
             />
           </div>
           <div>
@@ -55,19 +65,21 @@ export default function LoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-2 border border-secondary rounded-lg focus:ring-2 focus:ring-primary mb-2"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
               placeholder="••••••••"
+              autoComplete="current-password"
+              required
             />
           </div>
           {error && (
-            <div className="text-sm text-red-600 bg-red-50 px-4 py-2 rounded-lg mt-2">
+            <div className="text-sm text-red-600 bg-red-50 px-4 py-2 rounded-lg">
               {error}
             </div>
           )}
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-primary text-white py-2 rounded-lg font-medium hover:bg-secondary transition disabled:opacity-50"
+            className="w-full bg-primary text-white py-2.5 rounded-lg font-medium hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Entrando...' : 'Entrar'}
           </button>

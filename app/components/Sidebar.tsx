@@ -1,7 +1,8 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
 
 const navItems = [
@@ -17,10 +18,19 @@ export default function Sidebar() {
   const { logout } = useAuth()
 
   return (
-    <aside className="w-64 min-h-screen bg-secondary text-white flex flex-col">
-      <div className="p-5 border-b border-white/20">
-        <h1 className="text-xl font-bold">Lar Fiorela</h1>
-        <p className="text-xs text-primary mt-1">Gestão de Crochê</p>
+    <aside className="w-64 min-h-screen bg-secondary text-white flex flex-col shrink-0">
+      <div className="p-5 border-b border-white/20 flex items-center gap-3">
+        <Image
+          src="/logo.jpeg"
+          alt="Lar Fiorela"
+          width={44}
+          height={44}
+          className="rounded-full border border-primary object-cover"
+        />
+        <div>
+          <h1 className="text-lg font-bold leading-tight">Lar Fiorela</h1>
+          <p className="text-xs text-primary">Gestão de Crochê</p>
+        </div>
       </div>
       <nav className="flex-1 p-3 space-y-1">
         {navItems.map((item) => {
@@ -43,8 +53,9 @@ export default function Sidebar() {
       </nav>
       <div className="p-3 border-t border-white/20">
         <button
+          type="button"
           onClick={logout}
-          className="w-full text-left px-4 py-2 rounded-lg hover:bg-red-500/20 text-red-200 transition"
+          className="w-full text-left px-4 py-2 rounded-lg hover:bg-red-500/20 text-red-200 transition cursor-pointer"
         >
           ↪ Sair
         </button>

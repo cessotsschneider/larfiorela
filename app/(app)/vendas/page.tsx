@@ -1,20 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
+import {
+  formatBRL,
+  formatDateBR,
+  getLocalTodayISO,
+  toDateInputValue,
+} from '@/lib/format'
 
-interface Venda {
-  id: string
-  cliente_id: string
-  cliente_nome?: string
-  valor_total: number
-  metodo_pagamento: 'a_vista' | 'parcela'
-  data_venda: string
-  parcelas_count?: number
-  parcelas_pagas?: number
-}
-
-interface Cliente {
+interface ClienteOption {
   id: string
   nome: string
 }
@@ -27,111 +22,199 @@ interface Parcela {
   valor: number
   data_vencimento: string
   status: 'pendente' | 'pago' | 'atrasado'
+  data_pagamento?: string | null
+}
+
+interface VendaQueryRow {
+  id: string
+  cliente_id: string
+  valor_total: number | string
+  valor_custo: number | string | null
+  metodo_pagamento: 'a_vista' | 'parcela'
+  data_venda: string
+  observacoes: string | null
+  clientes: { nome: string } | { nome: string }[] | null
+}
+
+interface Venda {
+  id: string
+  cliente_id: string
+  cliente_nome: string
+  valor_total: number
+  valor_custo: number
+  metodo_pagamento: 'a_vista' | 'parcela'
+  data_venda: string
+  observacoes: string
+  parcelas: Parcela[]
+  parcelas_count: number
+  parcelas_pagas: number
+}
+
+interface ParcelaFormItem {
+  valor: number
+  data_vencimento: string
+  status: 'pendente' | 'pago' | 'atrasado'
+  data_pagamento?: string | null
+}
+
+function addMonthsToISO(isoDate: string, monthsToAdd: number): string {
+  const base = isoDate ? toDateInputValue(isoDate) : getLocalTodayISO()
+  const [y, m, d] = base.split('-').map(Number)
+  const dt = new Date(y, m - 1 + monthsToAdd, d)
+  const year = dt.getFullYear()
+  const month = String(dt.getMonth() + 1).padStart(2, '0')
+  const day = String(dt.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 export default function VendasPage() {
   const [vendas, setVendas] = useState<Venda[]>([])
-  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [clientes, setClientes] = useState<ClienteOption[]>([])
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [feedbackError, setFeedbackError] = useState('')
+
   const [openForm, setOpenForm] = useState(false)
   const [editing, setEditing] = useState(false)
   const [currentVenda, setCurrentVenda] = useState<Venda | null>(null)
+  const [parcelasModalVenda, setParcelasModalVenda] = useState<Venda | null>(null)
+
   const [formData, setFormData] = useState({
     cliente_id: '',
     valor_total: '',
+    valor_custo: '0',
     metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
-    data_venda: '',
-    parcelas: [] as { valor: number; data_vencimento: string }[]
+    data_venda: getLocalTodayISO(),
+    observacoes: '',
+    parcelas: [] as ParcelaFormItem[],
   })
 
-  useEffect(() => {
-    fetchClientes()
-    fetchVendas()
-  }, [])
-
-  const fetchClientes = async () => {
-    const { data } = await supabase.from('clientes').select('id, nome')
-    if (data) setClientes(data)
-  }
-
-  const fetchVendas = async () => {
-    const { data } = await supabase
+  const loadData = useCallback(async () => {
+    setFeedbackError('')
+    const [clientesRes, vendasRes] = await Promise.all([
+      supabase.from('clientes').select('id, nome').order('nome'),
+      supabase
         .from('vendas')
-        .select('*, clientes(nome)')
-        .order('data_venda', { ascending: false })
-    if (!data) return
+        .select('id, cliente_id, valor_total, valor_custo, metodo_pagamento, data_venda, observacoes, clientes(nome)')
+        .order('data_venda', { ascending: false }),
+    ])
 
-    const vendasComClientes = data.map((v: any) => ({
-      id: v.id,
-      cliente_id: v.cliente_id,
-      cliente_nome: v.clientes?.nome || 'Desconhecido',
-      valor_total: v.valor_total,
-      metodo_pagamento: v.metodo_pagamento,
-      data_venda: v.data_venda,
-    }))
+    if (clientesRes.error || vendasRes.error) {
+      setFeedbackError('Erro ao carregar vendas ou clientes.')
+      setLoading(false)
+      return
+    }
 
-    const parcelas = await fetchParcelasByVendaIds(data.map((v: any) => v.id))
+    setClientes((clientesRes.data || []) as ClienteOption[])
 
-    const vendasComParcelas = vendasComClientes.map((v: any) => {
-      const vp = parcelas.filter((p: any) => p.venda_id === v.id)
-      return {
-        ...v,
-        parcelas_count: vp.length,
-        parcelas_pagas: vp.filter((p: any) => p.status === 'pago').length,
-      }
-    })
+    const vendasRows = (vendasRes.data || []) as VendaQueryRow[]
+    if (vendasRows.length === 0) {
+      setVendas([])
+      setLoading(false)
+      return
+    }
 
-    setVendas(vendasComParcelas)
-    setLoading(false)
-  }
-
-  const fetchParcelasByVendaIds = async (vendaIds: string[]) => {
-    const { data } = await supabase
+    const vendaIds = vendasRows.map((v) => v.id)
+    const { data: parcelasData, error: parcelasError } = await supabase
       .from('parcelas')
       .select('*')
       .in('venda_id', vendaIds)
-    return data || []
-  }
+      .order('numero_parcela', { ascending: true })
+
+    if (parcelasError) {
+      setFeedbackError('Erro ao carregar parcelas.')
+    }
+
+    const parcelasList = (parcelasData || []) as Parcela[]
+
+    const vendasCompletas: Venda[] = vendasRows.map((v) => {
+      const clienteNome = Array.isArray(v.clientes)
+        ? v.clientes[0]?.nome
+        : v.clientes?.nome
+      const vp = parcelasList.filter((p) => p.venda_id === v.id)
+      return {
+        id: v.id,
+        cliente_id: v.cliente_id,
+        cliente_nome: clienteNome || 'Desconhecido',
+        valor_total: Number(v.valor_total) || 0,
+        valor_custo: Number(v.valor_custo) || 0,
+        metodo_pagamento: v.metodo_pagamento,
+        data_venda: v.data_venda,
+        observacoes: v.observacoes || '',
+        parcelas: vp,
+        parcelas_count: vp.length,
+        parcelas_pagas: vp.filter((p) => p.status === 'pago').length,
+      }
+    })
+
+    setVendas(vendasCompletas)
+    setParcelasModalVenda((prev) =>
+      prev ? vendasCompletas.find((v) => v.id === prev.id) || null : null
+    )
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
 
   const handleOpenForm = () => {
+    setFeedbackError('')
     setEditing(false)
     setCurrentVenda(null)
     setFormData({
       cliente_id: '',
       valor_total: '',
+      valor_custo: '0',
       metodo_pagamento: 'a_vista',
-      data_venda: new Date().toISOString().split('T')[0],
+      data_venda: getLocalTodayISO(),
+      observacoes: '',
       parcelas: [],
     })
     setOpenForm(true)
   }
 
   const handleEdit = (venda: Venda) => {
+    setFeedbackError('')
     setEditing(true)
     setCurrentVenda(venda)
     setFormData({
       cliente_id: venda.cliente_id,
       valor_total: venda.valor_total.toString(),
+      valor_custo: venda.valor_custo.toString(),
       metodo_pagamento: venda.metodo_pagamento,
-      data_venda: venda.data_venda,
-      parcelas: [],
+      data_venda: toDateInputValue(venda.data_venda),
+      observacoes: venda.observacoes,
+      parcelas: venda.parcelas.map((p) => ({
+        valor: Number(p.valor) || 0,
+        data_vencimento: toDateInputValue(p.data_vencimento),
+        status: p.status,
+        data_pagamento: p.data_pagamento,
+      })),
     })
     setOpenForm(true)
   }
 
   const addParcela = () => {
-    const valor = parseFloat(formData.valor_total) || 0
-    const numParcelas = formData.parcelas.length + 1
-    const valorParcela = parseFloat((valor / numParcelas).toFixed(2))
+    const valorTotal = parseFloat(formData.valor_total) || 0
+    const totalParcelas = formData.parcelas.length + 1
+    const valorParcela = parseFloat((valorTotal / totalParcelas).toFixed(2))
 
-    const novaParcela = {
+    const atualizadas = formData.parcelas.map((p) => ({
+      ...p,
       valor: valorParcela,
-      data_vencimento: '',
-    }
+    }))
+
+    atualizadas.push({
+      valor: valorParcela,
+      data_vencimento: addMonthsToISO(formData.data_venda, totalParcelas),
+      status: 'pendente',
+      data_pagamento: null,
+    })
 
     setFormData({
       ...formData,
-      parcelas: [...formData.parcelas, novaParcela],
+      parcelas: atualizadas,
     })
   }
 
@@ -143,72 +226,139 @@ export default function VendasPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
+    setFeedbackError('')
+
+    if (formData.metodo_pagamento === 'parcela' && formData.parcelas.length === 0) {
+      setFeedbackError('Adicione pelo menos uma parcela para vendas parceladas.')
+      return
+    }
+
+    const parcelaSemData = formData.parcelas.some((p) => !p.data_vencimento)
+    if (formData.metodo_pagamento === 'parcela' && parcelaSemData) {
+      setFeedbackError('Informe a data de vencimento de todas as parcelas.')
+      return
+    }
+
+    setSaving(true)
 
     const vendaData = {
       cliente_id: formData.cliente_id,
-      valor_total: parseFloat(formData.valor_total),
-      metodo_pagamento: formData.metodo_pagamento as 'a_vista' | 'parcela',
+      valor_total: parseFloat(formData.valor_total) || 0,
+      valor_custo: parseFloat(formData.valor_custo) || 0,
+      metodo_pagamento: formData.metodo_pagamento,
       data_venda: formData.data_venda,
+      observacoes: formData.observacoes,
+      updated_at: new Date().toISOString(),
     }
 
     let vendaId = currentVenda?.id
 
     if (editing && vendaId) {
-      await supabase.from('vendas').update(vendaData).eq('id', vendaId)
+      const { error } = await supabase.from('vendas').update(vendaData).eq('id', vendaId)
+      if (error) {
+        setSaving(false)
+        setFeedbackError('Erro ao atualizar venda: ' + error.message)
+        return
+      }
     } else {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('vendas')
         .insert([vendaData])
         .select('id')
+      if (error) {
+        setSaving(false)
+        setFeedbackError('Erro ao registrar venda: ' + error.message)
+        return
+      }
       vendaId = data?.[0]?.id
     }
 
-    // Se parceladas, criar parcelas
-    if (formData.metodo_pagamento === 'parcela' && formData.parcelas.length > 0 && vendaId) {
+    if (vendaId) {
       await supabase.from('parcelas').delete().eq('venda_id', vendaId)
-      const parcelasInsert = formData.parcelas.map((p, i) => ({
-        venda_id: vendaId,
-        numero_parcela: i + 1,
-        total_parcelas: formData.parcelas.length,
-        valor: p.valor,
-        data_vencimento: p.data_vencimento,
-        status: 'pendente',
-      }))
-      await supabase.from('parcelas').insert(parcelasInsert)
+      if (formData.metodo_pagamento === 'parcela' && formData.parcelas.length > 0) {
+        const parcelasInsert = formData.parcelas.map((p, i) => ({
+          venda_id: vendaId,
+          numero_parcela: i + 1,
+          total_parcelas: formData.parcelas.length,
+          valor: p.valor,
+          data_vencimento: p.data_vencimento,
+          status: p.status || 'pendente',
+          data_pagamento: p.status === 'pago' ? (p.data_pagamento || new Date().toISOString()) : null,
+        }))
+        const { error: parcelasError } = await supabase
+          .from('parcelas')
+          .insert(parcelasInsert)
+        if (parcelasError) {
+          setSaving(false)
+          setFeedbackError('Venda salva, mas erro ao gravar parcelas: ' + parcelasError.message)
+          return
+        }
+      }
     }
 
+    setSaving(false)
     setOpenForm(false)
-    fetchVendas()
+    await loadData()
+  }
+
+  const handleToggleParcelaStatus = async (parcela: Parcela) => {
+    const novoStatus = parcela.status === 'pago' ? 'pendente' : 'pago'
+    const { error } = await supabase
+      .from('parcelas')
+      .update({
+        status: novoStatus,
+        data_pagamento: novoStatus === 'pago' ? new Date().toISOString() : null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', parcela.id)
+
+    if (error) {
+      setFeedbackError('Erro ao atualizar parcela: ' + error.message)
+      return
+    }
+    await loadData()
   }
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('Deseja realmente excluir esta venda?')) {
-      await supabase.from('parcelas').delete().eq('venda_id', id)
-      await supabase.from('vendas').delete().eq('id', id)
-      fetchVendas()
+    if (!window.confirm('Deseja realmente excluir esta venda?')) return
+    setFeedbackError('')
+    await supabase.from('parcelas').delete().eq('venda_id', id)
+    const { error } = await supabase.from('vendas').delete().eq('id', id)
+    if (error) {
+      setFeedbackError('Erro ao excluir venda: ' + error.message)
+      return
     }
+    await loadData()
   }
 
   if (loading) return <div className="text-center py-8">Carregando...</div>
 
   return (
-    <div className="max-w-7xl mx-auto py-8">
+    <div className="max-w-7xl mx-auto py-4">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold text-secondary">Vendas</h1>
         <button
+          type="button"
           onClick={handleOpenForm}
-          className="bg-primary text-white px-6 py-2 rounded-lg hover:bg-secondary transition"
+          className="bg-primary text-white px-5 py-2 rounded-lg hover:bg-secondary transition cursor-pointer"
         >
           + Nova Venda
         </button>
       </div>
 
-      <div className="bg-white text-secondary rounded-lg shadow overflow-hidden">
+      {feedbackError && (
+        <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+          {feedbackError}
+        </div>
+      )}
+
+      <div className="bg-white text-secondary rounded-lg shadow overflow-x-auto">
         <table className="w-full text-left">
           <thead className="bg-gray-100">
             <tr>
               <th className="p-4">Cliente</th>
               <th className="p-4">Valor Total</th>
+              <th className="p-4">Custo</th>
               <th className="p-4">Pagamento</th>
               <th className="p-4">Data</th>
               <th className="p-4">Parcelas</th>
@@ -216,46 +366,69 @@ export default function VendasPage() {
             </tr>
           </thead>
           <tbody>
-            {vendas.map((venda) => (
-              <tr key={venda.id} className="border-b hover:bg-gray-50">
-                <td className="p-4 font-medium">{venda.cliente_nome}</td>
-                <td className="p-4">R$ {venda.valor_total.toFixed(2)}</td>
-                <td className="p-4">
-                  {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
-                </td>
-                <td className="p-4">{new Date(venda.data_venda).toLocaleDateString('pt-BR')}</td>
-                <td className="p-4">
-                  {venda.parcelas_pagas}/{venda.parcelas_count || 0}
-                </td>
-                <td className="p-4 flex gap-2">
-                  <button
-                    onClick={() => handleEdit(venda)}
-                    className="text-primary hover:underline text-sm"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    onClick={() => handleDelete(venda.id)}
-                    className="text-red-500 hover:underline text-sm"
-                  >
-                    Excluir
-                  </button>
+            {vendas.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="p-6 text-center text-gray-500">
+                  Nenhuma venda registrada ainda.
                 </td>
               </tr>
-            ))}
+            ) : (
+              vendas.map((venda) => (
+                <tr key={venda.id} className="border-b hover:bg-gray-50">
+                  <td className="p-4 font-medium">{venda.cliente_nome}</td>
+                  <td className="p-4">{formatBRL(venda.valor_total)}</td>
+                  <td className="p-4 text-gray-600">{formatBRL(venda.valor_custo)}</td>
+                  <td className="p-4">
+                    {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
+                  </td>
+                  <td className="p-4">{formatDateBR(venda.data_venda)}</td>
+                  <td className="p-4">
+                    {venda.metodo_pagamento === 'parcela' ? (
+                      <button
+                        type="button"
+                        onClick={() => setParcelasModalVenda(venda)}
+                        className="text-secondary underline hover:text-primary text-sm font-medium cursor-pointer"
+                      >
+                        {venda.parcelas_pagas}/{venda.parcelas_count} pagas
+                      </button>
+                    ) : (
+                      <span className="text-xs text-green-700 bg-green-100 px-2 py-0.5 rounded">
+                        Quitada
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-4 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(venda)}
+                      className="text-primary hover:underline text-sm font-medium cursor-pointer"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(venda.id)}
+                      className="text-red-500 hover:underline text-sm font-medium cursor-pointer"
+                    >
+                      Excluir
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
 
       {openForm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white text-secondary p-6 rounded-lg w-full max-w-md max-h-screen overflow-y-auto">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
             <h2 className="text-xl font-bold mb-4">
               {editing ? 'Editar Venda' : 'Nova Venda'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Cliente</label>
+                <label className="block text-sm font-medium mb-1">Cliente *</label>
                 <select
                   value={formData.cliente_id}
                   onChange={(e) => setFormData({ ...formData, cliente_id: e.target.value })}
@@ -264,67 +437,107 @@ export default function VendasPage() {
                 >
                   <option value="">Selecione um cliente</option>
                   {clientes.map((c) => (
-                    <option key={c.id} value={c.id}>{c.nome}</option>
+                    <option key={c.id} value={c.id}>
+                      {c.nome}
+                    </option>
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Valor Total</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={formData.valor_total}
-                  onChange={(e) => setFormData({ ...formData, valor_total: e.target.value })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
-                  required
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.valor_total}
+                    onChange={(e) => setFormData({ ...formData, valor_total: e.target.value })}
+                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.valor_custo}
+                    onChange={(e) => setFormData({ ...formData, valor_custo: e.target.value })}
+                    className="w-full border border-gray-300 rounded px-3 py-2"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Método de Pagamento</label>
-                <select
-                  value={formData.metodo_pagamento}
-                  onChange={(e) => setFormData({ ...formData, metodo_pagamento: e.target.value as 'a_vista' | 'parcela' })}
-                  className="w-full border border-gray-300 rounded px-3 py-2"
-                >
-                  <option value="a_vista">À vista</option>
-                  <option value="parcela">Parcelado</option>
-                </select>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">Pagamento</label>
+                  <select
+                    value={formData.metodo_pagamento}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
+                      })
+                    }
+                    className="w-full border border-gray-300 rounded px-3 py-2"
+                  >
+                    <option value="a_vista">À vista</option>
+                    <option value="parcela">Parcelado</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Data da Venda *</label>
+                  <input
+                    type="date"
+                    value={formData.data_venda}
+                    onChange={(e) => setFormData({ ...formData, data_venda: e.target.value })}
+                    className="w-full border border-gray-300 rounded px-3 py-2"
+                    required
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block text-sm font-medium mb-1">Data da Venda</label>
-                <input
-                  type="date"
-                  value={formData.data_venda}
-                  onChange={(e) => setFormData({ ...formData, data_venda: e.target.value })}
+                <label className="block text-sm font-medium mb-1">Observações</label>
+                <textarea
+                  value={formData.observacoes}
+                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
                   className="w-full border border-gray-300 rounded px-3 py-2"
-                  required
+                  rows={2}
                 />
               </div>
 
               {formData.metodo_pagamento === 'parcela' && (
-                <div>
+                <div className="border-t pt-3">
                   <div className="flex justify-between items-center mb-2">
                     <label className="block text-sm font-medium">Parcelas</label>
                     <button
                       type="button"
                       onClick={addParcela}
-                      className="text-primary text-sm hover:underline"
+                      className="text-primary text-sm font-medium hover:underline cursor-pointer"
                     >
                       + Adicionar parcela
                     </button>
                   </div>
                   {formData.parcelas.map((p, i) => (
-                    <div key={i} className="grid grid-cols-2 gap-3 mb-2 border-b border-gray-200 pb-2">
+                    <div
+                      key={i}
+                      className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center mb-2 border-b border-gray-100 pb-2"
+                    >
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         value={p.valor}
                         onChange={(e) => {
                           const novo = [...formData.parcelas]
-                          novo[i].valor = parseFloat(e.target.value) || 0
+                          novo[i] = {
+                            ...novo[i],
+                            valor: parseFloat(e.target.value) || 0,
+                          }
                           setFormData({ ...formData, parcelas: novo })
                         }}
-                        className="border border-gray-300 rounded px-3 py-2"
+                        className="border border-gray-300 rounded px-2 py-1.5 text-sm"
                         placeholder="Valor"
                       />
                       <input
@@ -332,16 +545,19 @@ export default function VendasPage() {
                         value={p.data_vencimento}
                         onChange={(e) => {
                           const novo = [...formData.parcelas]
-                          novo[i].data_vencimento = e.target.value
+                          novo[i] = {
+                            ...novo[i],
+                            data_vencimento: e.target.value,
+                          }
                           setFormData({ ...formData, parcelas: novo })
                         }}
-                        className="border border-gray-300 rounded px-3 py-2"
-                        placeholder="Vencimento"
+                        className="border border-gray-300 rounded px-2 py-1.5 text-sm"
+                        required
                       />
                       <button
                         type="button"
                         onClick={() => removeParcela(i)}
-                        className="text-red-500 text-sm hover:underline"
+                        className="text-red-500 text-xs hover:underline cursor-pointer px-1"
                       >
                         Remover
                       </button>
@@ -354,15 +570,83 @@ export default function VendasPage() {
                 <button
                   type="button"
                   onClick={() => setOpenForm(false)}
-                  className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition"
+                  className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition cursor-pointer"
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="bg-primary text-white px-6 py-2 rounded hover:bg-secondary transition">
-                  Salvar
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-primary text-white px-6 py-2 rounded hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? 'Salvando...' : 'Salvar'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {parcelasModalVenda && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-lg shadow-xl">
+            <h2 className="text-xl font-bold mb-1">
+              Parcelas — {parcelasModalVenda.cliente_nome}
+            </h2>
+            <p className="text-sm text-gray-500 mb-4">
+              Total da venda: {formatBRL(parcelasModalVenda.valor_total)} em{' '}
+              {formatDateBR(parcelasModalVenda.data_venda)}
+            </p>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {parcelasModalVenda.parcelas.map((parcela) => {
+                const vencida =
+                  parcela.status !== 'pago' &&
+                  toDateInputValue(parcela.data_vencimento) < getLocalTodayISO()
+                return (
+                  <div
+                    key={parcela.id}
+                    className="flex items-center justify-between border rounded-lg px-4 py-3"
+                  >
+                    <div>
+                      <div className="font-medium text-sm">
+                        Parcela {parcela.numero_parcela}/{parcela.total_parcelas} —{' '}
+                        {formatBRL(Number(parcela.valor))}
+                      </div>
+                      <div className="text-xs text-gray-500">
+                        Vencimento: {formatDateBR(parcela.data_vencimento)}
+                        {vencida && (
+                          <span className="ml-2 text-red-600 font-semibold">
+                            (Atrasada)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleParcelaStatus(parcela)}
+                      className={`px-3 py-1.5 rounded text-xs font-medium transition cursor-pointer ${
+                        parcela.status === 'pago'
+                          ? 'bg-green-100 text-green-800 hover:bg-green-200'
+                          : 'bg-primary text-white hover:bg-secondary'
+                      }`}
+                    >
+                      {parcela.status === 'pago' ? 'Pago (Desfazer)' : 'Marcar Pago'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="flex justify-end pt-4">
+              <button
+                type="button"
+                onClick={() => setParcelasModalVenda(null)}
+                className="bg-gray-200 text-secondary px-4 py-2 rounded hover:bg-gray-300 transition cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}

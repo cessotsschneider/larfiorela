@@ -1,5 +1,9 @@
+'use client'
+
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+
+const AUTH_KEY = 'larfiorela_auth'
 
 export function useAuth() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -7,31 +11,20 @@ export function useAuth() {
   const router = useRouter()
 
   useEffect(() => {
-    checkAuth()
-  }, [])
-
-  const checkAuth = () => {
-    const auth = localStorage.getItem('larfiorela_auth')
-    setIsAuthenticated(auth === 'true')
+    const auth = localStorage.getItem(AUTH_KEY) === 'true'
+    setIsAuthenticated(auth)
     setLoading(false)
 
     if (!auth) {
-      router.push('/login')
+      router.replace('/login')
     }
-  }
+  }, [router])
 
   const logout = () => {
-    localStorage.removeItem('larfiorela_auth')
+    localStorage.removeItem(AUTH_KEY)
     setIsAuthenticated(false)
-    router.push('/login')
+    router.replace('/login')
   }
 
   return { isAuthenticated, loading, logout }
-}
-
-export function requireAuth() {
-  const auth = localStorage.getItem('larfiorela_auth')
-  if (auth !== 'true') {
-    window.location.href = '/login'
-  }
 }

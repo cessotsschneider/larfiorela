@@ -1,5 +1,10 @@
+import type { Metadata } from 'next'
 import './globals.css'
-import Image from 'next/image'
+
+export const metadata: Metadata = {
+  title: 'Lar Fiorela — Portal de Gerenciamento',
+  description: 'Gestão de clientes, vendas, parcelas e insumos para o Lar Fiorela.',
+}
 
 export default function RootLayout({
   children,
@@ -8,24 +13,8 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" className="h-full">
-      <body className="bg-primary text-white min-h-full flex flex-col">
-        <header className="bg-secondary text-white p-6">
-          <div className="flex justify-center">
-            <Image
-              src="/logo.jpeg"
-              alt="Lar Fiorela"
-              width={120}
-              height={120}
-              className="rounded-full shadow-lg"
-            />
-          </div>
-        </header>
-        <main className="flex-1 max-w-7xl mx-auto p-6">
-          {children}
-        </main>
-        <footer className="bg-secondary text-white text-center p-4">
-          © 2026 Lar Fiorela. Todos os direitos reservados.
-        </footer>
+      <body className="min-h-full bg-gray-50 text-secondary antialiased">
+        {children}
       </body>
     </html>
   )

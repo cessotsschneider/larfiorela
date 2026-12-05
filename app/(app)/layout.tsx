@@ -1,27 +1,31 @@
 'use client'
 
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
+import { useAuth } from '@/lib/auth'
 
 export default function AppLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  const router = useRouter()
+  const { isAuthenticated, loading } = useAuth()
 
-  useEffect(() => {
-    const auth = localStorage.getItem('larfiorela_auth')
-    if (auth !== 'true') {
-      router.push('/login')
-    }
-  }, [router])
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-secondary">
+        Verificando acesso...
+      </div>
+    )
+  }
+
+  if (!isAuthenticated) {
+    return null
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50">
       <Sidebar />
-      <div className="flex-1 p-6">{children}</div>
+      <main className="flex-1 p-6 overflow-x-auto">{children}</main>
     </div>
   )
 }
