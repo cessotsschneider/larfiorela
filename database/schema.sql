@@ -70,7 +70,6 @@ CREATE TABLE vendas (
   negocio_id UUID NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
   cliente_id UUID NOT NULL REFERENCES clientes(id) ON DELETE RESTRICT,
   valor_total DECIMAL(10,2) NOT NULL DEFAULT 0,
-  valor_custo DECIMAL(10,2) DEFAULT 0,
   metodo_pagamento VARCHAR(20) NOT NULL DEFAULT 'a_vista',
   data_venda TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   observacoes TEXT,

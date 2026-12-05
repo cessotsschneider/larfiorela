@@ -13,7 +13,6 @@ import DashboardCard from './DashboardCard'
 
 interface VendaResumoRow {
   valor_total: number | string
-  valor_custo: number | string | null
   data_venda: string
 }
 
@@ -25,7 +24,6 @@ interface CompraInsumoRow {
 interface MesResumo {
   mes: string
   vendas: number
-  custos: number
   compras: number
   lucro: number
   margem: number
@@ -42,7 +40,7 @@ async function queryDashboardData(negocioId: string) {
   const [vendasRes, comprasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
     supabase
       .from('vendas')
-      .select('valor_total, valor_custo, data_venda')
+      .select('valor_total, data_venda')
       .eq('negocio_id', negocioId)
       .gte('data_venda', inicioMesISO)
       .lte('data_venda', fimMesISO),
@@ -80,7 +78,6 @@ async function queryDashboardData(negocioId: string) {
   const compras = (comprasRes.data || []) as CompraInsumoRow[]
 
   const totalRevenue = vendas.reduce((sum, sale) => sum + (Number(sale.valor_total) || 0), 0)
-  const totalCost = vendas.reduce((sum, sale) => sum + (Number(sale.valor_custo) || 0), 0)
   const totalCompras = compras.reduce((sum, c) => sum + (Number(c.valor_total) || 0), 0)
 
   const todaySales = vendas.reduce((sum, sale) => {
@@ -89,14 +86,13 @@ async function queryDashboardData(negocioId: string) {
       : sum
   }, 0)
 
-  const lucroMes = totalRevenue - totalCost - totalCompras
-  const margemMes = totalRevenue > 0 ? ((totalRevenue - totalCost - totalCompras) / totalRevenue) * 100 : 0
+  const lucroMes = totalRevenue - totalCompras
+  const margemMes = totalRevenue > 0 ? (lucroMes / totalRevenue) * 100 : 0
 
   return {
     error: '',
     data: {
       totalRevenue,
-      totalCost,
       totalCompras,
       lucroMes,
       margemMes,
@@ -128,7 +124,6 @@ export default function DashboardPage() {
   const [feedbackError, setFeedbackError] = useState('')
   const [data, setData] = useState({
     totalRevenue: 0,
-    totalCost: 0,
     totalCompras: 0,
     lucroMes: 0,
     margemMes: 0,
@@ -168,7 +163,7 @@ export default function DashboardPage() {
         const [vendasM, comprasM] = await Promise.all([
           supabase
             .from('vendas')
-            .select('valor_total, valor_custo')
+            .select('valor_total')
             .eq('negocio_id', negocioId)
             .gte('data_venda', inicio)
             .lte('data_venda', fim),
@@ -184,15 +179,13 @@ export default function DashboardPage() {
         const comprasMes = (comprasM.data || []) as CompraInsumoRow[]
 
         const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
-        const c = vendasMes.reduce((s, v) => s + (Number(v.valor_custo) || 0), 0)
         const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
-        const l = v - c - cp
+        const l = v - cp
         const m = v > 0 ? (l / v) * 100 : 0
 
         historico.push({
           mes: getMesAnoLabel(mes),
           vendas: v,
-          custos: c,
           compras: cp,
           lucro: l,
           margem: m,
@@ -261,24 +254,17 @@ export default function DashboardPage() {
           <p className="text-2xl font-bold" style={{ color: data.lucroMes >= 0 ? '#166534' : '#991b1b' }}>
             {formatBRL(data.lucroMes)}
           </p>
-          <p className="text-xs text-gray-500">Lucro Líquido (Vendas - Custos - Compras)</p>
+          <p className="text-xs text-gray-500">Lucro Líquido (Vendas - Compras de Insumos)</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         <DashboardCard
           title="Faturamento do Mês"
           value={formatBRL(data.totalRevenue)}
           subtitle="Total de vendas realizadas"
           icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
           className="border-l-4 border-primary"
-        />
-        <DashboardCard
-          title="Custos de Produção"
-          value={formatBRL(data.totalCost)}
-          subtitle="Custo dos insumos nas vendas"
-          icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>}
-          className="border-l-4 border-amber-500"
         />
         <DashboardCard
           title="Compras de Insumos"
@@ -331,7 +317,6 @@ export default function DashboardPage() {
               <tr className="border-b border-gray-200">
                 <th className="pb-3 font-medium text-gray-600">Mês</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Vendas</th>
-                <th className="pb-3 font-medium text-gray-600 text-right">Custos</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Compras</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Lucro</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Margem</th>
@@ -342,7 +327,6 @@ export default function DashboardPage() {
                 <tr key={idx} className={`border-b border-gray-100 ${idx === historicoMeses.length - 1 ? 'font-medium bg-gray-50' : 'hover:bg-gray-50'}`}>
                   <td className="py-3">{m.mes}</td>
                   <td className="py-3 text-right">{formatBRL(m.vendas)}</td>
-                  <td className="py-3 text-right text-gray-600">{formatBRL(m.custos)}</td>
                   <td className="py-3 text-right text-blue-600">{formatBRL(m.compras)}</td>
                   <td className="py-3 text-right font-medium" style={{ color: m.lucro >= 0 ? '#16a34a' : '#dc2626' }}>
                     {formatBRL(m.lucro)}

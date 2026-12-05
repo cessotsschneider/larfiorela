@@ -31,7 +31,6 @@ const emptyClienteForm = {
 
 const emptyVendaForm = {
   valor_total: '',
-  valor_custo: '0',
   metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
   data_venda: getLocalTodayISO(),
   observacoes: '',
@@ -149,7 +148,6 @@ export default function ClientesPage() {
     const vendaPayload = {
       cliente_id: clienteId,
       valor_total: parseFloat(vendaFormData.valor_total) || 0,
-      valor_custo: parseFloat(vendaFormData.valor_custo) || 0,
       metodo_pagamento: vendaFormData.metodo_pagamento,
       data_venda: vendaFormData.data_venda,
       observacoes: vendaFormData.observacoes,
@@ -443,18 +441,6 @@ export default function ClientesPage() {
                         onChange={(e) => setVendaFormData({ ...vendaFormData, valor_total: e.target.value })}
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                         required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="venda_valor_custo" className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
-                      <input
-                        id="venda_valor_custo"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={vendaFormData.valor_custo}
-                        onChange={(e) => setVendaFormData({ ...vendaFormData, valor_custo: e.target.value })}
-                        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                       />
                     </div>
                   </div>

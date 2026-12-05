@@ -32,7 +32,6 @@ interface VendaQueryRow {
   id: string
   cliente_id: string
   valor_total: number | string
-  valor_custo: number | string | null
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
   observacoes: string | null
@@ -44,7 +43,6 @@ interface Venda {
   cliente_id: string
   cliente_nome: string
   valor_total: number
-  valor_custo: number
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
   observacoes: string
@@ -75,7 +73,7 @@ async function queryVendasData(negocioId: string) {
     supabase.from('clientes').select('id, nome').eq('negocio_id', negocioId).order('nome'),
     supabase
       .from('vendas')
-      .select('id, cliente_id, valor_total, valor_custo, metodo_pagamento, data_venda, observacoes, clientes(nome)')
+      .select('id, cliente_id, valor_total, metodo_pagamento, data_venda, observacoes, clientes(nome)')
       .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
   ])
@@ -114,7 +112,6 @@ async function queryVendasData(negocioId: string) {
       cliente_id: v.cliente_id,
       cliente_nome: clienteNome || 'Desconhecido',
       valor_total: Number(v.valor_total) || 0,
-      valor_custo: Number(v.valor_custo) || 0,
       metodo_pagamento: v.metodo_pagamento,
       data_venda: v.data_venda,
       observacoes: v.observacoes || '',
@@ -147,7 +144,6 @@ export default function VendasPage() {
   const [formData, setFormData] = useState({
     cliente_id: '',
     valor_total: '',
-    valor_custo: '0',
     metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
     data_venda: getLocalTodayISO(),
     observacoes: '',
@@ -196,7 +192,6 @@ export default function VendasPage() {
     setFormData({
       cliente_id: '',
       valor_total: '',
-      valor_custo: '0',
       metodo_pagamento: 'a_vista',
       data_venda: getLocalTodayISO(),
       observacoes: '',
@@ -212,7 +207,6 @@ export default function VendasPage() {
     setFormData({
       cliente_id: venda.cliente_id,
       valor_total: venda.valor_total.toString(),
-      valor_custo: venda.valor_custo.toString(),
       metodo_pagamento: venda.metodo_pagamento,
       data_venda: toDateInputValue(venda.data_venda),
       observacoes: venda.observacoes,
@@ -275,7 +269,6 @@ export default function VendasPage() {
     const vendaData = {
       cliente_id: formData.cliente_id,
       valor_total: parseFloat(formData.valor_total) || 0,
-      valor_custo: parseFloat(formData.valor_custo) || 0,
       metodo_pagamento: formData.metodo_pagamento,
       data_venda: formData.data_venda,
       observacoes: formData.observacoes,
@@ -393,7 +386,6 @@ export default function VendasPage() {
               <tr>
                 <th className="p-4 text-sm font-medium text-gray-600">Cliente</th>
                 <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Valor Total</th>
-                <th className="p-4 text-sm font-medium text-gray-600 hidden md:table-cell">Custo</th>
                 <th className="p-4 text-sm font-medium text-gray-600 hidden lg:table-cell">Pagamento</th>
                 <th className="p-4 text-sm font-medium text-gray-600">Data</th>
                 <th className="p-4 text-sm font-medium text-gray-600">Parcelas</th>
@@ -412,7 +404,6 @@ export default function VendasPage() {
                   <tr key={venda.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                     <td className="p-4 font-medium text-secondary">{venda.cliente_nome}</td>
                     <td className="p-4 text-secondary hidden md:table-cell">{formatBRL(venda.valor_total)}</td>
-                    <td className="p-4 text-gray-600 hidden md:table-cell">{formatBRL(venda.valor_custo)}</td>
                     <td className="p-4 hidden lg:table-cell">
                       {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
                     </td>
@@ -498,18 +489,6 @@ export default function VendasPage() {
                     onChange={(e) => setFormData({ ...formData, valor_total: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     required
-                  />
-                </div>
-                <div>
-                  <label htmlFor="valor_custo" className="block text-sm font-medium mb-1">Custo dos Insumos (R$)</label>
-                  <input
-                    id="valor_custo"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={formData.valor_custo}
-                    onChange={(e) => setFormData({ ...formData, valor_custo: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
               </div>

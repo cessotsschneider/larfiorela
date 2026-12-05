@@ -14,7 +14,6 @@ import {
 interface VendaRelatorio {
   id: string
   valor_total: number | string
-  valor_custo: number | string | null
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
   clientes: { nome: string } | { nome: string }[] | null
@@ -43,7 +42,6 @@ interface ParcelaPendente {
 interface MesResumo {
   mes: string
   vendas: number
-  custos: number
   compras: number
   lucro: number
   margem: number
@@ -82,7 +80,7 @@ async function queryRelatoriosData(negocioId: string) {
   const [vendasRes, comprasRes, parcelasRes] = await Promise.all([
     supabase
       .from('vendas')
-      .select('id, valor_total, valor_custo, metodo_pagamento, data_venda, clientes(nome)')
+      .select('id, valor_total, metodo_pagamento, data_venda, clientes(nome)')
       .eq('negocio_id', negocioId)
       .gte('data_venda', inicioMesISO)
       .lte('data_venda', fimMesISO)
@@ -108,7 +106,7 @@ async function queryRelatoriosData(negocioId: string) {
       vendas: [],
       compras: [],
       parcelas: [],
-      resumo: { totalVendas: 0, totalCustos: 0, totalCompras: 0, lucroMes: 0, margemMes: 0, vendasHoje: 0 },
+      resumo: { totalVendas: 0, totalCompras: 0, lucroMes: 0, margemMes: 0, vendasHoje: 0 },
     }
   }
 
@@ -118,10 +116,9 @@ async function queryRelatoriosData(negocioId: string) {
 
   const todayISO = getLocalTodayISO()
   const totalVendas = vendasData.reduce((sum, v) => sum + (Number(v.valor_total) || 0), 0)
-  const totalCustos = vendasData.reduce((sum, v) => sum + (Number(v.valor_custo) || 0), 0)
   const totalCompras = comprasData.reduce((sum, c) => sum + (Number(c.valor_total) || 0), 0)
   const vendasHoje = vendasData.filter((v) => toDateInputValue(v.data_venda) === todayISO).length
-  const lucroMes = totalVendas - totalCustos - totalCompras
+  const lucroMes = totalVendas - totalCompras
   const margemMes = totalVendas > 0 ? (lucroMes / totalVendas) * 100 : 0
 
   return {
@@ -129,7 +126,7 @@ async function queryRelatoriosData(negocioId: string) {
     vendas: vendasData,
     compras: comprasData,
     parcelas: parcelasData,
-    resumo: { totalVendas, totalCustos, totalCompras, lucroMes, margemMes, vendasHoje },
+    resumo: { totalVendas, totalCompras, lucroMes, margemMes, vendasHoje },
   }
 }
 
@@ -142,7 +139,6 @@ export default function RelatoriosPage() {
   const [feedbackError, setFeedbackError] = useState('')
   const [resumo, setResumo] = useState({
     totalVendas: 0,
-    totalCustos: 0,
     totalCompras: 0,
     lucroMes: 0,
     margemMes: 0,
@@ -181,7 +177,7 @@ export default function RelatoriosPage() {
         const [vendasM, comprasM] = await Promise.all([
           supabase
             .from('vendas')
-            .select('valor_total, valor_custo')
+            .select('valor_total')
             .eq('negocio_id', negocioId)
             .gte('data_venda', inicio)
             .lte('data_venda', fim),
@@ -197,15 +193,13 @@ export default function RelatoriosPage() {
         const comprasMes = (comprasM.data || []) as CompraRelatorio[]
 
         const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
-        const c = vendasMes.reduce((s, v) => s + (Number(v.valor_custo) || 0), 0)
         const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
-        const l = v - c - cp
+        const l = v - cp
         const m = v > 0 ? (l / v) * 100 : 0
 
         historico.push({
           mes: getMesAnoLabel(mes),
           vendas: v,
-          custos: c,
           compras: cp,
           lucro: l,
           margem: m,
@@ -261,18 +255,14 @@ export default function RelatoriosPage() {
           <p className="text-2xl font-bold" style={{ color: resumo.lucroMes >= 0 ? '#166534' : '#991b1b' }}>
             {formatBRL(resumo.lucroMes)}
           </p>
-          <p className="text-xs text-gray-500">Lucro Líquido (Vendas - Custos - Compras)</p>
+          <p className="text-xs text-gray-500">Lucro Líquido (Vendas - Compras de Insumos)</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-primary">
           <p className="text-sm text-gray-600 font-medium">Faturamento do Mês</p>
           <p className="text-2xl font-bold text-secondary mt-1">{formatBRL(resumo.totalVendas)}</p>
-        </div>
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-amber-500">
-          <p className="text-sm text-gray-600 font-medium">Custos de Produção</p>
-          <p className="text-2xl font-bold text-secondary mt-1">{formatBRL(resumo.totalCustos)}</p>
         </div>
         <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-blue-500">
           <p className="text-sm text-gray-600 font-medium">Compras de Insumos</p>
@@ -294,7 +284,6 @@ export default function RelatoriosPage() {
               <tr className="border-b border-gray-200">
                 <th className="pb-3 font-medium text-gray-600">Mês</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Vendas</th>
-                <th className="pb-3 font-medium text-gray-600 text-right">Custos</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Compras</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Lucro</th>
                 <th className="pb-3 font-medium text-gray-600 text-right">Margem</th>
@@ -305,7 +294,6 @@ export default function RelatoriosPage() {
                 <tr key={idx} className={`border-b border-gray-100 ${idx === historicoMeses.length - 1 ? 'font-medium bg-gray-50' : 'hover:bg-gray-50'}`}>
                   <td className="py-3">{m.mes}</td>
                   <td className="py-3 text-right">{formatBRL(m.vendas)}</td>
-                  <td className="py-3 text-right text-gray-600">{formatBRL(m.custos)}</td>
                   <td className="py-3 text-right text-blue-600">{formatBRL(m.compras)}</td>
                   <td className="py-3 text-right font-medium" style={{ color: m.lucro >= 0 ? '#16a34a' : '#dc2626' }}>
                     {formatBRL(m.lucro)}
@@ -331,7 +319,6 @@ export default function RelatoriosPage() {
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="p-4 font-medium text-gray-600">Cliente</th>
                   <th className="p-4 font-medium text-gray-600 text-right">Valor</th>
-                  <th className="p-4 font-medium text-gray-600 text-right">Lucro</th>
                   <th className="p-4 font-medium text-gray-600">Data</th>
                   <th className="p-4 font-medium text-gray-600">Método</th>
                 </tr>
@@ -339,17 +326,15 @@ export default function RelatoriosPage() {
               <tbody>
                 {vendas.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-gray-500">Nenhuma venda registrada.</td>
+                    <td colSpan={4} className="p-6 text-center text-gray-500">Nenhuma venda registrada.</td>
                   </tr>
                 ) : (
                   vendas.slice(0, 10).map((venda) => {
                     const total = Number(venda.valor_total) || 0
-                    const custo = Number(venda.valor_custo) || 0
                     return (
                       <tr key={venda.id} className="border-b hover:bg-gray-50">
                         <td className="p-4">{getClienteNome(venda.clientes)}</td>
                         <td className="p-4 text-right">{formatBRL(total)}</td>
-                        <td className="p-4 text-right text-green-700 font-medium">{formatBRL(total - custo)}</td>
                         <td className="p-4">{formatDateBR(venda.data_venda)}</td>
                         <td className="p-4">{venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}</td>
                       </tr>

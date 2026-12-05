@@ -52,6 +52,14 @@ BEGIN
   END IF;
 END $$;
 
+-- 3b. Remover valor_custo de vendas (se existir)
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendas' AND column_name='valor_custo') THEN
+    ALTER TABLE vendas DROP COLUMN valor_custo;
+  END IF;
+END $$;
+
 -- 4. Tabela compras_insumos (cria só se não existir)
 CREATE TABLE IF NOT EXISTS compras_insumos (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
