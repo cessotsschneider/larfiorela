@@ -382,6 +382,16 @@ export default function VendasPage() {
     await loadData()
   }
 
+  const handleUpdateVendaStatus = async (vendaId: string, novoStatus: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue') => {
+    const { error } = await supabase.from('vendas').update({ status: novoStatus, updated_at: new Date().toISOString() }).eq('id', vendaId)
+
+    if (error) {
+      setFeedbackError('Erro ao atualizar status da venda: ' + error.message)
+      return
+    }
+    await loadData()
+  }
+
   const handleDelete = async (id: string) => {
     if (!window.confirm('Deseja realmente excluir esta venda?')) return
     setFeedbackError('')
@@ -454,11 +464,16 @@ export default function VendasPage() {
                       {venda.data_entrega_prevista ? formatDateBR(venda.data_entrega_prevista) : '-'}
                     </td>
                     <td className="p-4 hidden lg:table-cell">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-medium ${venda.status === 'entregue' ? 'bg-green-100 text-green-700' : venda.status === 'produzido' ? 'bg-blue-100 text-blue-700' : venda.status === 'produzindo' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'}`}
+                      <select
+                        value={venda.status}
+                        onChange={(e) => handleUpdateVendaStatus(venda.id, e.target.value as 'a_fazer' | 'produzindo' | 'produzido' | 'entregue')}
+                        className="w-full border border-gray-300 rounded text-xs py-1 px-2 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                       >
-                        {venda.status === 'a_fazer' ? 'A Fazer' : venda.status === 'produzindo' ? 'Produzindo' : venda.status === 'produzido' ? 'Produzido' : 'Entregue'}
-                      </span>
+                        <option value="a_fazer">A Fazer</option>
+                        <option value="produzindo">Produzindo</option>
+                        <option value="produzido">Produzido</option>
+                        <option value="entregue">Entregue</option>
+                      </select>
                     </td>
                     <td className="p-4">
                       {venda.metodo_pagamento === 'parcela' ? (

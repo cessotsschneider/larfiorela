@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
 import {
@@ -219,73 +219,82 @@ export default function DashboardPage() {
     entregas: [] as any[],
   })
   const [historicoMeses, setHistoricoMeses] = useState<MesResumo[]>([])
+  const activeRef = useRef(true)
 
-  useEffect(() => {
+  const carregarDashboard = async () => {
     if (!negocioId) return
 
-    let active = true
+    const res = await queryDashboardData(negocioId)
+    if (!activeRef.current) return
 
-    const carregarDashboard = async () => {
-      const res = await queryDashboardData(negocioId)
-      if (!active) return
+    if (res.error) {
+      setFeedbackError(res.error)
+    } else if (res.data) {
+      setFeedbackError('')
+      setData(res.data)
+    }
+    setLoading(false)
 
-      if (res.error) {
-        setFeedbackError(res.error)
-      } else if (res.data) {
-        setFeedbackError('')
-        setData(res.data)
-      }
-      setLoading(false)
+    const meses = getUltimos6Meses()
+    const historico: MesResumo[] = []
 
-      const meses = getUltimos6Meses()
-      const historico: MesResumo[] = []
+    for (const mes of meses) {
+      const inicio = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString()
+      const fim = new Date(mes.getFullYear(), mes.getMonth() + 1, 0, 23, 59, 59).toISOString()
+      const inicioCompra = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString().split('T')[0]
+      const fimCompra = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).toISOString().split('T')[0]
 
-      for (const mes of meses) {
-        const inicio = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString()
-        const fim = new Date(mes.getFullYear(), mes.getMonth() + 1, 0, 23, 59, 59).toISOString()
-        const inicioCompra = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString().split('T')[0]
-        const fimCompra = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).toISOString().split('T')[0]
+      const [vendasM, comprasM] = await Promise.all([
+        supabase
+          .from('vendas')
+          .select('valor_total')
+          .eq('negocio_id', negocioId)
+          .gte('data_venda', inicio)
+          .lte('data_venda', fim),
+        supabase
+          .from('compras_insumos')
+          .select('valor_total')
+          .eq('negocio_id', negocioId)
+          .gte('data_compra', inicioCompra)
+          .lte('data_compra', fimCompra),
+      ])
 
-        const [vendasM, comprasM] = await Promise.all([
-          supabase
-            .from('vendas')
-            .select('valor_total')
-            .eq('negocio_id', negocioId)
-            .gte('data_venda', inicio)
-            .lte('data_venda', fim),
-          supabase
-            .from('compras_insumos')
-            .select('valor_total')
-            .eq('negocio_id', negocioId)
-            .gte('data_compra', inicioCompra)
-            .lte('data_compra', fimCompra),
-        ])
+      const vendasMes = (vendasM.data || []) as VendaResumoRow[]
+      const comprasMes = (comprasM.data || []) as CompraInsumoRow[]
 
-        const vendasMes = (vendasM.data || []) as VendaResumoRow[]
-        const comprasMes = (comprasM.data || []) as CompraInsumoRow[]
+      const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
+      const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
+      const l = v - cp
+      const m = v > 0 ? (l / v) * 100 : 0
 
-        const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
-        const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
-        const l = v - cp
-        const m = v > 0 ? (l / v) * 100 : 0
-
-        historico.push({
-          mes: getMesAnoLabel(mes),
-          vendas: v,
-          compras: cp,
-          lucro: l,
-          margem: m,
-        })
-      }
-
-      if (active) setHistoricoMeses(historico)
+      historico.push({
+        mes: getMesAnoLabel(mes),
+        vendas: v,
+        compras: cp,
+        lucro: l,
+        margem: m,
+      })
     }
 
+    if (activeRef.current) setHistoricoMeses(historico)
+  }
+
+  useEffect(() => {
     carregarDashboard()
     return () => {
-      active = false
+      activeRef.current = false
     }
   }, [negocioId])
+
+  const handleUpdateVendaStatus = async (vendaId: string, novoStatus: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue') => {
+    const { error } = await supabase.from('vendas').update({ status: novoStatus, updated_at: new Date().toISOString() }).eq('id', vendaId)
+
+    if (error) {
+      setFeedbackError('Erro ao atualizar status da venda: ' + error.message)
+      return
+    }
+    await carregarDashboard()
+  }
 
   if (loading) {
     return (
@@ -512,11 +521,16 @@ export default function DashboardPage() {
                       <td className="p-3 text-right font-medium text-secondary">{formatBRL(e.valor)}</td>
                       <td className="p-3 text-gray-600">{formatDateBR(e.dataEntrega)}</td>
                       <td className="p-3">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-medium ${e.status === 'entregue' ? 'bg-green-100 text-green-700' : e.status === 'produzido' ? 'bg-blue-100 text-blue-700' : e.status === 'produzindo' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'}`}
+                        <select
+                          value={e.status}
+                          onChange={(ev) => handleUpdateVendaStatus(e.id, ev.target.value as 'a_fazer' | 'produzindo' | 'produzido' | 'entregue')}
+                          className="w-full border border-gray-300 rounded text-xs py-1 px-2 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                         >
-                          {e.status === 'a_fazer' ? 'A Fazer' : e.status === 'produzindo' ? 'Produzindo' : e.status === 'produzido' ? 'Produzido' : 'Entregue'}
-                        </span>
+                          <option value="a_fazer">A Fazer</option>
+                          <option value="produzindo">Produzindo</option>
+                          <option value="produzido">Produzido</option>
+                          <option value="entregue">Entregue</option>
+                        </select>
                       </td>
                       <td className="p-3">
                         <span
