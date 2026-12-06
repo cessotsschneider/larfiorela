@@ -167,7 +167,6 @@ export default function ComprasPage() {
       observacoes: formData.observacoes.trim() || null,
       negocio_id: negocioId,
       updated_at: new Date().toISOString(),
-      atalho: formData.atalho,
     }
 
     const { error } = editing && currentCompra

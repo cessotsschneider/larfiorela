@@ -497,7 +497,8 @@ export default function DashboardPage() {
                   <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
                   <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
                   <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Previsão</th>
-                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Situação</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status Entrega</th>
                   <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Contato</th>
                 </tr>
               </thead>
@@ -510,6 +511,13 @@ export default function DashboardPage() {
                       <td className="p-3 font-medium text-secondary">{e.clienteNome}</td>
                       <td className="p-3 text-right font-medium text-secondary">{formatBRL(e.valor)}</td>
                       <td className="p-3 text-gray-600">{formatDateBR(e.dataEntrega)}</td>
+                      <td className="p-3 hidden lg:table-cell">
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-medium ${e.status === 'entregue' ? 'bg-green-100 text-green-700' : e.status === 'produzido' ? 'bg-blue-100 text-blue-700' : e.status === 'produzindo' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'}`}
+                        >
+                          {e.status === 'a_fazer' ? 'A Fazer' : e.status === 'produzindo' ? 'Produzindo' : e.status === 'produzido' ? 'Produzido' : 'Entregue'}
+                        </span>
+                      </td>
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded text-xs font-medium ${color.bg} ${color.text} ${color.border}`}
