@@ -655,12 +655,15 @@ export default function VendasPage() {
                   </div>
 
                   <div className="mt-4 border-t pt-4">
-                    <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-2">
-                      Parcelas Geradas ({formData.parcelas.length})
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">
+                      Parcelas Geradas ({formData.parcelas.length}) — Valor de Cada Parcela
                     </p>
                     <div className="space-y-2">
                       {formData.parcelas.map((p, i) => (
                         <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center mb-2 border-b border-gray-100 pb-2">
+                          <span className="text-xs font-medium text-gray-600 text-right w-8">
+                            Parcela {i + 1}
+                          </span>
                           <input
                             type="number"
                             step="0.01"
@@ -671,8 +674,8 @@ export default function VendasPage() {
                               novo[i] = { ...novo[i], valor: parseFloat(e.target.value) || 0 }
                               setFormData({ ...formData, parcelas: novo })
                             }}
-                            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                            placeholder="Valor"
+                            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm font-mono"
+                            placeholder="R$ 0,00"
                           />
                           <input
                             type="date"
