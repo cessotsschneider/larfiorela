@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
 import {
@@ -42,14 +42,29 @@ interface ParcelaRow {
     | {
         id: string
         cliente_id: string
-        clientes: { nome: string } | { nome: string }[] | null
+        clientes:
+          | { nome: string; telefone?: string | null }
+          | { nome: string; telefone?: string | null }[]
+          | null
       }
     | {
         id: string
         cliente_id: string
-        clientes: { nome: string } | { nome: string }[] | null
+        clientes:
+          | { nome: string; telefone?: string | null }
+          | { nome: string; telefone?: string | null }[]
+          | null
       }[]
     | null
+}
+
+interface EntregaItem {
+  id: string
+  clienteNome: string
+  clienteTelefone: string | null
+  valor: number
+  dataEntrega: string | null
+  status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
 }
 
 interface MesResumo {
@@ -199,6 +214,51 @@ function getUltimos6Meses(): Date[] {
   return meses
 }
 
+async function queryHistorico6Meses(negocioId: string): Promise<MesResumo[]> {
+  const meses = getUltimos6Meses()
+  const historico: MesResumo[] = []
+
+  for (const mes of meses) {
+    const inicio = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString()
+    const fim = new Date(mes.getFullYear(), mes.getMonth() + 1, 0, 23, 59, 59).toISOString()
+    const inicioCompra = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString().split('T')[0]
+    const fimCompra = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).toISOString().split('T')[0]
+
+    const [vendasM, comprasM] = await Promise.all([
+      supabase
+        .from('vendas')
+        .select('valor_total')
+        .eq('negocio_id', negocioId)
+        .gte('data_venda', inicio)
+        .lte('data_venda', fim),
+      supabase
+        .from('compras_insumos')
+        .select('valor_total')
+        .eq('negocio_id', negocioId)
+        .gte('data_compra', inicioCompra)
+        .lte('data_compra', fimCompra),
+    ])
+
+    const vendasMes = (vendasM.data || []) as VendaResumoRow[]
+    const comprasMes = (comprasM.data || []) as CompraInsumoRow[]
+
+    const v = vendasMes.reduce((s, item) => s + (Number(item.valor_total) || 0), 0)
+    const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
+    const l = v - cp
+    const m = v > 0 ? (l / v) * 100 : 0
+
+    historico.push({
+      mes: getMesAnoLabel(mes),
+      vendas: v,
+      compras: cp,
+      lucro: l,
+      margem: m,
+    })
+  }
+
+  return historico
+}
+
 export default function DashboardPage() {
   const { negocioId } = useAuth()
   const [loading, setLoading] = useState(true)
@@ -215,17 +275,17 @@ export default function DashboardPage() {
     totalVendasParceladas: 0,
     valorVendasParceladas: 0,
     totalVendasAVista: 0,
-    parcelasPendentes: [] as any[],
-    entregas: [] as any[],
+    parcelasPendentes: [] as ParcelaRow[],
+    entregas: [] as EntregaItem[],
   })
   const [historicoMeses, setHistoricoMeses] = useState<MesResumo[]>([])
-  const activeRef = useRef(true)
 
-  const carregarDashboard = async () => {
+  const carregarDashboard = useCallback(async () => {
     if (!negocioId) return
-
-    const res = await queryDashboardData(negocioId)
-    if (!activeRef.current) return
+    const [res, historico] = await Promise.all([
+      queryDashboardData(negocioId),
+      queryHistorico6Meses(negocioId),
+    ])
 
     if (res.error) {
       setFeedbackError(res.error)
@@ -233,56 +293,31 @@ export default function DashboardPage() {
       setFeedbackError('')
       setData(res.data)
     }
+    setHistoricoMeses(historico)
     setLoading(false)
-
-    const meses = getUltimos6Meses()
-    const historico: MesResumo[] = []
-
-    for (const mes of meses) {
-      const inicio = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString()
-      const fim = new Date(mes.getFullYear(), mes.getMonth() + 1, 0, 23, 59, 59).toISOString()
-      const inicioCompra = new Date(mes.getFullYear(), mes.getMonth(), 1).toISOString().split('T')[0]
-      const fimCompra = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).toISOString().split('T')[0]
-
-      const [vendasM, comprasM] = await Promise.all([
-        supabase
-          .from('vendas')
-          .select('valor_total')
-          .eq('negocio_id', negocioId)
-          .gte('data_venda', inicio)
-          .lte('data_venda', fim),
-        supabase
-          .from('compras_insumos')
-          .select('valor_total')
-          .eq('negocio_id', negocioId)
-          .gte('data_compra', inicioCompra)
-          .lte('data_compra', fimCompra),
-      ])
-
-      const vendasMes = (vendasM.data || []) as VendaResumoRow[]
-      const comprasMes = (comprasM.data || []) as CompraInsumoRow[]
-
-      const v = vendasMes.reduce((s, v) => s + (Number(v.valor_total) || 0), 0)
-      const cp = comprasMes.reduce((s, c) => s + (Number(c.valor_total) || 0), 0)
-      const l = v - cp
-      const m = v > 0 ? (l / v) * 100 : 0
-
-      historico.push({
-        mes: getMesAnoLabel(mes),
-        vendas: v,
-        compras: cp,
-        lucro: l,
-        margem: m,
-      })
-    }
-
-    if (activeRef.current) setHistoricoMeses(historico)
-  }
+  }, [negocioId])
 
   useEffect(() => {
-    carregarDashboard()
+    if (!negocioId) return
+    let active = true
+
+    queryDashboardData(negocioId).then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else if (res.data) {
+        setFeedbackError('')
+        setData(res.data)
+      }
+      setLoading(false)
+    })
+
+    queryHistorico6Meses(negocioId).then((historico) => {
+      if (active) setHistoricoMeses(historico)
+    })
+
     return () => {
-      activeRef.current = false
+      active = false
     }
   }, [negocioId])
 
@@ -305,7 +340,6 @@ export default function DashboardPage() {
   }
 
   const isPositive = data.lucroMes >= 0
-  const saudeColor = isPositive ? 'text-green-600 bg-green-50 border-green-200' : 'text-red-600 bg-red-50 border-red-200'
   const saudeLabel = isPositive ? 'Saudável' : 'Atenção'
   const saudeIcon = isPositive ? (
     <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" /></svg>
@@ -435,7 +469,7 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.parcelasPendentes.map((p: any) => {
+                {data.parcelasPendentes.map((p: ParcelaRow) => {
                   const venda = Array.isArray(p.vendas) ? p.vendas[0] : p.vendas
                   const clienteNome = venda?.clientes
                     ? Array.isArray(venda.clientes)
@@ -512,7 +546,7 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.entregas.map((e: any) => {
+                {data.entregas.map((e: EntregaItem) => {
                   const color = entregaStatusColor(e.status, e.dataEntrega)
                   const waLink = whatsappLink(e.clienteTelefone)
                   return (
