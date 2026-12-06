@@ -9,6 +9,7 @@ interface InsumoOption {
   id: string
   nome: string
   unidade_medida: string
+  atalho: boolean
 }
 
 interface CompraRow {
@@ -31,11 +32,12 @@ const emptyForm = {
   fornecedor: '',
   data_compra: getLocalTodayISO(),
   observacoes: '',
+  atalho: false,
 }
 
 async function queryComprasData(negocioId: string) {
   const [insumosRes, comprasRes] = await Promise.all([
-    supabase.from('insumos').select('id, nome, unidade_medida').eq('negocio_id', negocioId).order('nome'),
+    supabase.from('insumos').select('id, nome, unidade_medida, atalho').eq('negocio_id', negocioId).order('nome'),
     supabase
       .from('compras_insumos')
       .select('*, insumos(nome, unidade_medida)')
@@ -145,6 +147,7 @@ export default function ComprasPage() {
       fornecedor: compra.fornecedor || '',
       data_compra: toDateInputValue(compra.data_compra),
       observacoes: compra.observacoes || '',
+      atalho: false,
     })
     setOpenForm(true)
   }
@@ -164,6 +167,7 @@ export default function ComprasPage() {
       observacoes: formData.observacoes.trim() || null,
       negocio_id: negocioId,
       updated_at: new Date().toISOString(),
+      atalho: formData.atalho,
     }
 
     const { error } = editing && currentCompra
@@ -175,6 +179,20 @@ export default function ComprasPage() {
     if (error) {
       setFeedbackError('Erro ao salvar compra: ' + error.message)
       return
+    }
+
+    // Se atalho está marcado e não há insumo_id, criar/atualizar insumo na tabela insumos
+    if (formData.atalho && formData.nome_insumo.trim()) {
+      const existingInsumo = insumos.find(i => i.nome === formData.nome_insumo.trim())
+      if (existingInsumo) {
+        await supabase.from('insumos').update({ atalho: true }).eq('id', existingInsumo.id)
+      } else {
+        await supabase.from('insumos').insert({
+          nome: formData.nome_insumo.trim(),
+          negocio_id: negocioId,
+          atalho: true,
+        })
+      }
     }
 
     setOpenForm(false)
@@ -381,9 +399,14 @@ export default function ComprasPage() {
                 >
                   <option value="">Selecionar insumo cadastrado (preenche nome automaticamente)</option>
                   {insumos.map((i) => (
-                    <option key={i.id} value={i.id}>{i.nome} ({i.unidade_medida})</option>
+                    <option key={i.id} value={i.id}>
+                      {i.atalho ? '★ ' : ''}{i.nome} ({i.unidade_medida})
+                    </option>
                   ))}
                 </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  ★ = Insumo atalho (favorito para compras rápidas)
+                </p>
               </div>
               <div>
                 <label htmlFor="nome_insumo" className="block text-sm font-medium mb-1">Nome do Insumo/Material *</label>
@@ -432,6 +455,18 @@ export default function ComprasPage() {
                   onChange={(e) => setFormData({ ...formData, fornecedor: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="atalho"
+                  type="checkbox"
+                  checked={formData.atalho}
+                  onChange={(e) => setFormData({ ...formData, atalho: e.target.checked })}
+                  className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary focus:ring-2"
+                />
+                <label htmlFor="atalho" className="text-sm text-secondary">
+                  Marcar como atalho (atalho para compras futuras)
+                </label>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>

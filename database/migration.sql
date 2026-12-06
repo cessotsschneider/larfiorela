@@ -60,6 +60,25 @@ BEGIN
   END IF;
 END $$;
 
+-- 3c. Adicionar atalho em insumos (se não existir)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='insumos' AND column_name='atalho') THEN
+    ALTER TABLE insumos ADD COLUMN atalho BOOLEAN DEFAULT false;
+  END IF;
+END $$;
+
+-- 3d. Adicionar status e data_entrega_prevista em vendas (se não existirem)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendas' AND column_name='status') THEN
+    ALTER TABLE vendas ADD COLUMN status VARCHAR(20) DEFAULT 'a_fazer';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendas' AND column_name='data_entrega_prevista') THEN
+    ALTER TABLE vendas ADD COLUMN data_entrega_prevista DATE;
+  END IF;
+END $$;
+
 -- 4. Tabela compras_insumos (cria só se não existir)
 CREATE TABLE IF NOT EXISTS compras_insumos (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

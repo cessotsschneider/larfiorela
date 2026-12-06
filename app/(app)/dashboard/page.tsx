@@ -11,6 +11,7 @@ import {
   toDateInputValue,
   whatsappLink,
   parcelaStatusColor,
+  entregaStatusColor,
 } from '@/lib/format'
 
 interface VendaResumoRow {
@@ -18,7 +19,9 @@ interface VendaResumoRow {
   valor_total: number | string
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
-  clientes: { nome: string } | { nome: string }[] | null
+  data_entrega_prevista: string | null
+  status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
+  clientes: { nome: string; telefone?: string | null } | { nome: string; telefone?: string | null }[] | null
 }
 
 interface CompraInsumoRow {
@@ -68,7 +71,7 @@ async function queryDashboardData(negocioId: string) {
   const [vendasRes, comprasRes, parcelasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
     supabase
       .from('vendas')
-      .select('id, valor_total, metodo_pagamento, data_venda, clientes(nome)')
+      .select('id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, clientes(nome, telefone)')
       .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
     supabase
@@ -163,6 +166,21 @@ async function queryDashboardData(negocioId: string) {
       valorVendasParceladas,
       totalVendasAVista,
       parcelasPendentes: parcelasPendentes.slice(0, 10),
+      entregas: vendas
+        .filter((v) => v.data_entrega_prevista)
+        .map((v) => ({
+          id: v.id,
+          clienteNome: Array.isArray(v.clientes)
+            ? v.clientes[0]?.nome || '-'
+            : v.clientes?.nome || '-',
+          clienteTelefone: Array.isArray(v.clientes)
+            ? v.clientes[0]?.telefone || null
+            : v.clientes?.telefone || null,
+          valor: Number(v.valor_total) || 0,
+          dataEntrega: v.data_entrega_prevista,
+          status: v.status,
+        }))
+        .sort((a, b) => (a.dataEntrega || '').localeCompare(b.dataEntrega || '')),
     },
   }
 }
@@ -198,6 +216,7 @@ export default function DashboardPage() {
     valorVendasParceladas: 0,
     totalVendasAVista: 0,
     parcelasPendentes: [] as any[],
+    entregas: [] as any[],
   })
   const [historicoMeses, setHistoricoMeses] = useState<MesResumo[]>([])
 
@@ -428,6 +447,69 @@ export default function DashboardPage() {
                       <td className="p-3 text-right font-medium text-secondary">{formatBRL(Number(p.valor) || 0)}</td>
                       <td className="p-3 text-center">{p.numero_parcela}/{p.total_parcelas}</td>
                       <td className="p-3">{formatDateBR(p.data_vencimento)}</td>
+                      <td className="p-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-medium ${color.bg} ${color.text} ${color.border}`}
+                        >
+                          {color.label}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right">
+                        {waLink ? (
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary hover:underline flex items-center justify-end gap-1"
+                            title="Contatar pelo WhatsApp"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path fillRule="evenodd" d="M2.016 11.494A4.5 4.5 0 013.25 9.75c0-.805.332-1.58.917-2.167a4.5 4.5 0 012.167-2.166c.805 0 1.58.332 2.167.917a4.5 4.5 0 012.166 2.166c.586.586.917 1.362.917 2.167 0 .805-.331 1.58-.916 2.166a4.5 4.5 0 01-2.167 2.167c-.805 0-1.58-.331-2.167-.916a4.5 4.5 0 01-2.166-.916zM9.75 9.75a.75.75 0 100 1.5.75.75 0 000-1.5zM12 3.25a8.75 8.75 0 110 17.5 8.75 8.75 0 010-17.5z" clipRule="evenodd" /></svg>
+                            WhatsApp
+                          </a>
+                        ) : (
+                          <span className="text-gray-400 text-xs">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Entregas previstas */}
+      {data.entregas.length > 0 && (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8">
+          <div className="p-4 border-b border-gray-100">
+            <h2 className="text-lg font-bold text-secondary flex items-center gap-2">
+              <svg className="w-4 h-4 text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 19v-6a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2zM5 5v10l5-5-5-5z" />
+              </svg>
+              Entregas Previstas
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50 border-b border-gray-100">
+                <tr>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Valor</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Previsão</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
+                  <th className="p-3 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Contato</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.entregas.map((e: any) => {
+                  const color = entregaStatusColor(e.status, e.dataEntrega)
+                  const waLink = whatsappLink(e.clienteTelefone)
+                  return (
+                    <tr key={e.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                      <td className="p-3 font-medium text-secondary">{e.clienteNome}</td>
+                      <td className="p-3 text-right font-medium text-secondary">{formatBRL(e.valor)}</td>
+                      <td className="p-3 text-gray-600">{formatDateBR(e.dataEntrega)}</td>
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded text-xs font-medium ${color.bg} ${color.text} ${color.border}`}

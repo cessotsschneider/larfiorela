@@ -117,3 +117,47 @@ export function parcelaStatusColor(status: string, dataVencimento?: string | nul
   }
   return { bg: 'bg-gray-100', text: 'text-gray-600', border: 'border-gray-200', label: 'Sem data' }
 }
+
+/**
+ * Retorna cor/badge com base na data de previsão de entrega de uma venda.
+ * - entregue: verde escuro
+ * - data já passou ou hoje: vermelho (atrasada)
+ * - entrega em até 5 dias: amarelo (atenção)
+ * - entrega entre 6-15 dias: azul (normal)
+ * - entrega acima de 15 dias: verde claro (futura)
+ * - sem data definida: cinza
+ */
+export function entregaStatusColor(status: string, dataEntregaPrevista?: string | null): {
+  bg: string
+  text: string
+  border: string
+  label: string
+} {
+  const today = getLocalTodayISO()
+
+  if (status === 'entregue') {
+    return { bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-200', label: 'Entregue' }
+  }
+
+  if (!dataEntregaPrevista) {
+    return { bg: 'bg-gray-100', text: 'text-gray-600', border: 'border-gray-200', label: 'Sem data' }
+  }
+
+  const entrega = new Date(toDateInputValue(dataEntregaPrevista))
+  const hoje = new Date(today)
+  const diffDays = Math.ceil((entrega.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
+
+  if (diffDays < 0) {
+    return { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-200', label: 'Atrasada' }
+  }
+
+  if (diffDays <= 5) {
+    return { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-200', label: 'Entrega próxima' }
+  }
+
+  if (diffDays <= 15) {
+    return { bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-200', label: 'Normal' }
+  }
+
+  return { bg: 'bg-green-50', text: 'text-green-600', border: 'border-green-100', label: 'Futura' }
+}

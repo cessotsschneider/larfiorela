@@ -34,6 +34,8 @@ interface VendaQueryRow {
   valor_total: number | string
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
+  data_entrega_prevista: string | null
+  status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
   observacoes: string | null
   clientes: { nome: string } | { nome: string }[] | null
 }
@@ -45,6 +47,8 @@ interface Venda {
   valor_total: number
   metodo_pagamento: 'a_vista' | 'parcela'
   data_venda: string
+  data_entrega_prevista: string | null
+  status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
   observacoes: string
   parcelas: Parcela[]
   parcelas_count: number
@@ -73,7 +77,7 @@ async function queryVendasData(negocioId: string) {
     supabase.from('clientes').select('id, nome').eq('negocio_id', negocioId).order('nome'),
     supabase
       .from('vendas')
-      .select('id, cliente_id, valor_total, metodo_pagamento, data_venda, observacoes, clientes(nome)')
+      .select('id, cliente_id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, observacoes, clientes(nome)')
       .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
   ])
@@ -114,6 +118,8 @@ async function queryVendasData(negocioId: string) {
       valor_total: Number(v.valor_total) || 0,
       metodo_pagamento: v.metodo_pagamento,
       data_venda: v.data_venda,
+      data_entrega_prevista: v.data_entrega_prevista || null,
+      status: v.status || 'a_fazer',
       observacoes: v.observacoes || '',
       parcelas: vp,
       parcelas_count: vp.length,
@@ -146,6 +152,8 @@ export default function VendasPage() {
     valor_total: '',
     metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
     data_venda: getLocalTodayISO(),
+    data_entrega_prevista: '',
+    status: 'a_fazer' as 'a_fazer' | 'produzindo' | 'produzido' | 'entregue',
     observacoes: '',
     qtd_parcelas: 1,
     data_primeira_parcela: getLocalTodayISO(),
@@ -216,6 +224,8 @@ export default function VendasPage() {
       valor_total: '',
       metodo_pagamento: 'a_vista',
       data_venda: getLocalTodayISO(),
+      data_entrega_prevista: '',
+      status: 'a_fazer',
       observacoes: '',
       qtd_parcelas: 1,
       data_primeira_parcela: getLocalTodayISO(),
@@ -233,6 +243,8 @@ export default function VendasPage() {
       valor_total: venda.valor_total.toString(),
       metodo_pagamento: venda.metodo_pagamento,
       data_venda: toDateInputValue(venda.data_venda),
+      data_entrega_prevista: venda.data_entrega_prevista || '',
+      status: venda.status,
       observacoes: venda.observacoes,
       qtd_parcelas: venda.parcelas_count,
       data_primeira_parcela: venda.parcelas.length > 0 ? toDateInputValue(venda.parcelas[0].data_vencimento) : getLocalTodayISO(),
@@ -272,6 +284,8 @@ export default function VendasPage() {
       valor_total: parseFloat(formData.valor_total) || 0,
       metodo_pagamento: formData.metodo_pagamento,
       data_venda: formData.data_venda,
+      data_entrega_prevista: formData.data_entrega_prevista || null,
+      status: formData.status,
       observacoes: formData.observacoes,
       negocio_id: negocioId,
       updated_at: new Date().toISOString(),
@@ -408,7 +422,9 @@ export default function VendasPage() {
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Valor Total</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Pagamento</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data Venda</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Entrega Prevista</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Status</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Parcelas</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
               </tr>
@@ -429,6 +445,16 @@ export default function VendasPage() {
                       {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
                     </td>
                     <td className="p-4 text-gray-600">{formatDateBR(venda.data_venda)}</td>
+                    <td className="p-4 hidden lg:table-cell text-gray-600">
+                      {venda.data_entrega_prevista ? formatDateBR(venda.data_entrega_prevista) : '-'}
+                    </td>
+                    <td className="p-4 hidden lg:table-cell">
+                      <span
+                        className={`px-2 py-0.5 rounded text-xs font-medium ${venda.status === 'entregue' ? 'bg-green-100 text-green-700' : venda.status === 'produzido' ? 'bg-blue-100 text-blue-700' : venda.status === 'produzindo' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'}`}
+                      >
+                        {venda.status === 'a_fazer' ? 'A Fazer' : venda.status === 'produzindo' ? 'Produzindo' : venda.status === 'produzido' ? 'Produzido' : 'Entregue'}
+                      </span>
+                    </td>
                     <td className="p-4">
                       {venda.metodo_pagamento === 'parcela' ? (
                         <button
@@ -542,6 +568,32 @@ export default function VendasPage() {
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     required
                   />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="data_entrega_prevista" className="block text-sm font-medium mb-1">Data Previsão Entrega</label>
+                  <input
+                    id="data_entrega_prevista"
+                    type="date"
+                    value={formData.data_entrega_prevista}
+                    onChange={(e) => setFormData({ ...formData, data_entrega_prevista: e.target.value })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="status" className="block text-sm font-medium mb-1">Status da Produção</label>
+                  <select
+                    id="status"
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value as 'a_fazer' | 'produzindo' | 'produzido' | 'entregue' })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="a_fazer">A Fazer</option>
+                    <option value="produzindo">Produzindo</option>
+                    <option value="produzido">Produzido</option>
+                    <option value="entregue">Entregue</option>
+                  </select>
                 </div>
               </div>
 
@@ -666,6 +718,24 @@ export default function VendasPage() {
               Total da venda: {formatBRL(parcelasModalVenda.valor_total)} em{' '}
               {formatDateBR(parcelasModalVenda.data_venda)}
             </p>
+            {parcelasModalVenda.data_entrega_prevista && (
+              <p className="text-sm text-gray-500 mb-4">
+                Previsão de entrega: {formatDateBR(parcelasModalVenda.data_entrega_prevista)}{' '}
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-medium ${
+                    parcelasModalVenda.status === 'entregue'
+                      ? 'bg-green-100 text-green-700'
+                      : parcelasModalVenda.status === 'produzido'
+                      ? 'bg-blue-100 text-blue-700'
+                      : parcelasModalVenda.status === 'produzindo'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-gray-100 text-gray-700'
+                  }`}
+                >
+                  {parcelasModalVenda.status === 'a_fazer' ? 'A Fazer' : parcelasModalVenda.status === 'produzindo' ? 'Produzindo' : parcelasModalVenda.status === 'produzido' ? 'Produzido' : 'Entregue'}
+                </span>
+              </p>
+            )}
 
             <div className="space-y-2 max-h-80 overflow-y-auto">
               {parcelasModalVenda.parcelas.map((parcela) => {

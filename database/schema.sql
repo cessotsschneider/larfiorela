@@ -50,6 +50,7 @@ CREATE TABLE insumos (
   unidade_medida VARCHAR(50) DEFAULT 'unidade',
   fornecedor VARCHAR(255),
   link_compra TEXT,
+  atalho BOOLEAN DEFAULT false, -- atalho para compras rápidas
   observacoes TEXT,
   data_cadastro TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -72,6 +73,8 @@ CREATE TABLE vendas (
   valor_total DECIMAL(10,2) NOT NULL DEFAULT 0,
   metodo_pagamento VARCHAR(20) NOT NULL DEFAULT 'a_vista',
   data_venda TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  data_entrega_prevista DATE, -- data prevista para entrega
+  status VARCHAR(20) DEFAULT 'a_fazer', -- a_fazer, produzindo, produzido, entregue
   observacoes TEXT,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -114,12 +117,13 @@ CREATE INDEX idx_clientes_telefone ON clientes(telefone);
 CREATE INDEX idx_vendas_negocio_id ON vendas(negocio_id);
 CREATE INDEX idx_vendas_cliente_id ON vendas(cliente_id);
 CREATE INDEX idx_vendas_data_venda ON vendas(data_venda);
-CREATE INDEX idx_vendas_metodo_pagamento ON vendas(metodo_pagamento);
+CREATE INDEX idx_vendas_status ON vendas(status);
+CREATE INDEX idx_vendas_data_entrega_prevista ON vendas(data_entrega_prevista);
+CREATE INDEX idx_insumos_atalho ON insumos(atalho);
 CREATE INDEX idx_parcelas_negocio_id ON parcelas(negocio_id);
 CREATE INDEX idx_parcelas_venda_id ON parcelas(venda_id);
 CREATE INDEX idx_parcelas_status ON parcelas(status);
 CREATE INDEX idx_parcelas_data_vencimento ON parcelas(data_vencimento);
-CREATE INDEX idx_insumos_negocio_id ON insumos(negocio_id);
 CREATE INDEX idx_insumo_etiquetas_insumo_id ON insumo_etiquetas(insumo_id);
 CREATE INDEX idx_insumo_etiquetas_etiqueta_id ON insumo_etiquetas(etiqueta_id);
 CREATE INDEX idx_etiquetas_negocio_id ON etiquetas(negocio_id);
