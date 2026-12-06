@@ -267,6 +267,11 @@ export default function VendasPage() {
         setFeedbackError('Informe a quantidade de parcelas.')
         return
       }
+      if (formData.qtd_parcelas > 100) {
+        setSaving(false)
+        setFeedbackError('Quantidade máxima de 100 parcelas.')
+        return
+      }
       if (!formData.data_primeira_parcela) {
         setFeedbackError('Informe a data da primeira parcela.')
         return
@@ -610,9 +615,13 @@ export default function VendasPage() {
                         id="qtd_parcelas"
                         type="number"
                         min="1"
+                        max="100"
                         step="1"
                         value={formData.qtd_parcelas}
-                        onChange={(e) => setFormData({ ...formData, qtd_parcelas: parseInt(e.target.value) || 1 })}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(100, parseInt(e.target.value) || 1))
+                          setFormData({ ...formData, qtd_parcelas: val })
+                        }}
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                         required
                       />
