@@ -13,6 +13,7 @@ import {
   parcelaStatusColor,
   entregaStatusColor,
 } from '@/lib/format'
+import { formatItensResumo } from '@/lib/vendaItens'
 
 interface VendaResumoRow {
   id: string
@@ -21,6 +22,7 @@ interface VendaResumoRow {
   data_venda: string
   data_entrega_prevista: string | null
   status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
+  observacoes?: string | null
   clientes: { nome: string; telefone?: string | null } | { nome: string; telefone?: string | null }[] | null
 }
 
@@ -65,6 +67,14 @@ interface EntregaItem {
   valor: number
   dataEntrega: string | null
   status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
+  produtosResumo: string
+  observacoes: string
+}
+
+interface TopProdutoItem {
+  nome: string
+  quantidade: number
+  total: number
 }
 
 interface MesResumo {
@@ -83,10 +93,10 @@ async function queryDashboardData(negocioId: string) {
   const fimMesISO = fimMes.toISOString()
   const todayISO = getLocalTodayISO()
 
-  const [vendasRes, comprasRes, parcelasRes, pendingRes, clientsRes, insumosRes] = await Promise.all([
+  const [vendasRes, comprasRes, parcelasRes, pendingRes, clientsRes, insumosRes, itensRes, produtosRes] = await Promise.all([
     supabase
       .from('vendas')
-      .select('id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, clientes(nome, telefone)')
+      .select('id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, observacoes, clientes(nome, telefone)')
       .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
     supabase
@@ -116,6 +126,15 @@ async function queryDashboardData(negocioId: string) {
       .from('insumos')
       .select('id', { count: 'exact', head: true })
       .eq('negocio_id', negocioId),
+    supabase
+      .from('venda_itens')
+      .select('venda_id, nome_produto, quantidade, subtotal')
+      .eq('negocio_id', negocioId),
+    supabase
+      .from('produtos')
+      .select('id', { count: 'exact', head: true })
+      .eq('negocio_id', negocioId)
+      .eq('ativo', true),
   ])
 
   const firstError =
@@ -130,6 +149,24 @@ async function queryDashboardData(negocioId: string) {
   const vendas = (vendasRes.data || []) as VendaResumoRow[]
   const compras = (comprasRes.data || []) as CompraInsumoRow[]
   const parcelas = (parcelasRes.data || []) as ParcelaRow[]
+  const itensList = (itensRes.data || []) as {
+    venda_id: string
+    nome_produto: string
+    quantidade: number
+    subtotal: number
+  }[]
+
+  const produtoMap = new Map<string, TopProdutoItem>()
+  for (const item of itensList) {
+    const key = item.nome_produto
+    const current = produtoMap.get(key) || { nome: key, quantidade: 0, total: 0 }
+    current.quantidade += Number(item.quantidade) || 1
+    current.total += Number(item.subtotal) || 0
+    produtoMap.set(key, current)
+  }
+  const topProdutos = Array.from(produtoMap.values())
+    .sort((a, b) => b.quantidade - a.quantidade || b.total - a.total)
+    .slice(0, 5)
 
   // Faturamento do mês = soma das parcelas que vencem neste mês
   const inicioMesCompra = inicioMes.toISOString().split('T')[0]
@@ -177,24 +214,31 @@ async function queryDashboardData(negocioId: string) {
       pendingParcels: pendingRes.count ?? 0,
       activeClients: clientsRes.count ?? 0,
       totalInsumos: insumosRes.count ?? 0,
+      totalProdutos: produtosRes.count ?? 0,
       totalVendasParceladas,
       valorVendasParceladas,
       totalVendasAVista,
       parcelasPendentes: parcelasPendentes.slice(0, 10),
+      topProdutos,
       entregas: vendas
         .filter((v) => v.data_entrega_prevista)
-        .map((v) => ({
-          id: v.id,
-          clienteNome: Array.isArray(v.clientes)
-            ? v.clientes[0]?.nome || '-'
-            : v.clientes?.nome || '-',
-          clienteTelefone: Array.isArray(v.clientes)
-            ? v.clientes[0]?.telefone || null
-            : v.clientes?.telefone || null,
-          valor: Number(v.valor_total) || 0,
-          dataEntrega: v.data_entrega_prevista,
-          status: v.status,
-        }))
+        .map((v) => {
+          const vi = itensList.filter((i) => i.venda_id === v.id)
+          return {
+            id: v.id,
+            clienteNome: Array.isArray(v.clientes)
+              ? v.clientes[0]?.nome || '-'
+              : v.clientes?.nome || '-',
+            clienteTelefone: Array.isArray(v.clientes)
+              ? v.clientes[0]?.telefone || null
+              : v.clientes?.telefone || null,
+            valor: Number(v.valor_total) || 0,
+            dataEntrega: v.data_entrega_prevista,
+            status: v.status,
+            produtosResumo: vi.length > 0 ? formatItensResumo(vi) : '',
+            observacoes: v.observacoes || '',
+          }
+        })
         .sort((a, b) => (a.dataEntrega || '').localeCompare(b.dataEntrega || '')),
     },
   }
@@ -272,10 +316,12 @@ export default function DashboardPage() {
     pendingParcels: 0,
     activeClients: 0,
     totalInsumos: 0,
+    totalProdutos: 0,
     totalVendasParceladas: 0,
     valorVendasParceladas: 0,
     totalVendasAVista: 0,
     parcelasPendentes: [] as ParcelaRow[],
+    topProdutos: [] as TopProdutoItem[],
     entregas: [] as EntregaItem[],
   })
   const [historicoMeses, setHistoricoMeses] = useState<MesResumo[]>([])
@@ -551,7 +597,17 @@ export default function DashboardPage() {
                   const waLink = whatsappLink(e.clienteTelefone)
                   return (
                     <tr key={e.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                      <td className="p-3 font-medium text-secondary">{e.clienteNome}</td>
+                      <td className="p-3">
+                        <div className="font-medium text-secondary">{e.clienteNome}</div>
+                        {e.produtosResumo && (
+                          <div className="text-xs text-gray-600 mt-0.5">🧶 {e.produtosResumo}</div>
+                        )}
+                        {e.observacoes && (
+                          <div className="text-xs text-amber-700 mt-0.5 truncate max-w-[260px]" title={e.observacoes}>
+                            📝 {e.observacoes}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3 text-right font-medium text-secondary">{formatBRL(e.valor)}</td>
                       <td className="p-3 text-gray-600">{formatDateBR(e.dataEntrega)}</td>
                       <td className="p-3">
@@ -592,6 +648,37 @@ export default function DashboardPage() {
                     </tr>
                   )
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Produtos Mais Vendidos */}
+      {data.topProdutos.length > 0 && (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mb-8">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-secondary">
+              🧶 Produtos Mais Vendidos ({data.totalProdutos} ativos)
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-gray-200">
+                  <th className="pb-3 font-medium text-gray-600">Produto</th>
+                  <th className="pb-3 font-medium text-gray-600 text-right">Qtd. Vendida</th>
+                  <th className="pb-3 font-medium text-gray-600 text-right">Total Gerado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.topProdutos.map((prod) => (
+                  <tr key={prod.nome} className="border-b border-gray-100 hover:bg-gray-50">
+                    <td className="py-2.5 font-medium text-secondary">{prod.nome}</td>
+                    <td className="py-2.5 text-right text-gray-700">{prod.quantidade} un.</td>
+                    <td className="py-2.5 text-right font-semibold text-primary">{formatBRL(prod.total)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

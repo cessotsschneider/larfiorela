@@ -13,6 +13,7 @@ interface SidebarProps {
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: '📊' },
   { href: '/clientes', label: 'Clientes', icon: '👥' },
+  { href: '/produtos', label: 'Produtos', icon: '🧶' },
   { href: '/vendas', label: 'Vendas', icon: '🛍️' },
   { href: '/compras', label: 'Compras de Insumos', icon: '📦' },
   { href: '/relatorios', label: 'Relatórios', icon: '📈' },

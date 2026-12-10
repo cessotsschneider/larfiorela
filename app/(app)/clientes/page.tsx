@@ -3,8 +3,17 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/lib/auth'
-import { formatSupabaseError, whatsappLink } from '@/lib/format'
+import { formatBRL, formatDateBR, formatSupabaseError, whatsappLink } from '@/lib/format'
 import { getLocalTodayISO, addMonthsToISO } from '@/lib/format'
+import {
+  ProdutoOption,
+  VendaItem,
+  VendaItemForm,
+  buildParcelasList,
+  calcItensTotal,
+  formatItensResumo,
+  replaceVendaItens,
+} from '@/lib/vendaItens'
 
 interface Cliente {
   id: string
@@ -36,6 +45,17 @@ const emptyClienteForm = {
   observacoes: '',
 }
 
+interface ClienteVendaItem {
+  id: string
+  valor_total: number
+  metodo_pagamento: 'a_vista' | 'parcela'
+  data_venda: string
+  data_entrega_prevista: string | null
+  status: string
+  observacoes: string
+  itens: VendaItem[]
+}
+
 const emptyVendaForm = {
   valor_total: '',
   metodo_pagamento: 'a_vista' as 'a_vista' | 'parcela',
@@ -44,6 +64,7 @@ const emptyVendaForm = {
   qtd_parcelas: 1,
   data_primeira_parcela: getLocalTodayISO(),
   parcelas: [] as ParcelaFormItem[],
+  itens: [] as VendaItemForm[],
 }
 
 async function queryClientes(negocioId: string) {
@@ -53,6 +74,7 @@ async function queryClientes(negocioId: string) {
 export default function ClientesPage() {
   const { negocioId } = useAuth()
   const [clientes, setClientes] = useState<Cliente[]>([])
+  const [produtos, setProdutos] = useState<ProdutoOption[]>([])
   const [busca, setBusca] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -63,53 +85,65 @@ export default function ClientesPage() {
   const [clienteFormData, setClienteFormData] = useState(emptyClienteForm)
   const [criarVendaAposSalvar, setCriarVendaAposSalvar] = useState(false)
   const [vendaFormData, setVendaFormData] = useState(emptyVendaForm)
+  const [produtoSelecionadoId, setProdutoSelecionadoId] = useState('')
+
+  const [vendasClienteModal, setVendasClienteModal] = useState<Cliente | null>(null)
+  const [vendasClienteLista, setVendasClienteLista] = useState<ClienteVendaItem[]>([])
+  const [loadingVendasCliente, setLoadingVendasCliente] = useState(false)
 
   const fetchClientes = useCallback(async () => {
     if (!negocioId) return
-    const { data, error } = await queryClientes(negocioId)
+    const [{ data, error }, { data: prodData }] = await Promise.all([
+      queryClientes(negocioId),
+      supabase.from('produtos').select('id, nome, preco_unitario, ativo').eq('negocio_id', negocioId).order('nome'),
+    ])
     if (error) {
       setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', error))
     } else {
       setFeedbackError('')
       if (data) setClientes(data)
     }
+    if (prodData) {
+      setProdutos(prodData.map((p) => ({ ...p, preco_unitario: Number(p.preco_unitario) || 0 })))
+    }
     setLoading(false)
   }, [negocioId])
 
   useEffect(() => {
-    if (negocioId) {
-      fetchClientes()
-    }
-  }, [negocioId, fetchClientes])
-
-  // Auto-gerar parcelas quando mudar qtd_parcelas, valor_total ou data_primeira_parcela
-  useEffect(() => {
-    if (
-      vendaFormData.metodo_pagamento === 'parcela' &&
-      vendaFormData.valor_total &&
-      vendaFormData.qtd_parcelas > 0
-    ) {
-      const valorTotal = parseFloat(vendaFormData.valor_total) || 0
-      const qtd = vendaFormData.qtd_parcelas
-      const valorParcela = parseFloat((valorTotal / qtd).toFixed(2))
-
-      const novasParcelas: ParcelaFormItem[] = []
-      for (let i = 0; i < qtd; i++) {
-        novasParcelas.push({
-          valor: valorParcela,
-          data_vencimento: addMonthsToISO(vendaFormData.data_primeira_parcela, i),
-          status: 'pendente',
-          data_pagamento: null,
-        })
+    if (!negocioId) return
+    let active = true
+    Promise.all([
+      queryClientes(negocioId),
+      supabase.from('produtos').select('id, nome, preco_unitario, ativo').eq('negocio_id', negocioId).order('nome'),
+    ]).then(([clientesRes, prodRes]) => {
+      if (!active) return
+      if (clientesRes.error) {
+        setFeedbackError(formatSupabaseError('Não foi possível carregar os clientes', clientesRes.error))
+      } else {
+        setFeedbackError('')
+        if (clientesRes.data) setClientes(clientesRes.data)
       }
-      setVendaFormData((prev) => ({ ...prev, parcelas: novasParcelas }))
+      if (prodRes.data) {
+        setProdutos(prodRes.data.map((p) => ({ ...p, preco_unitario: Number(p.preco_unitario) || 0 })))
+      }
+      setLoading(false)
+    })
+    return () => {
+      active = false
     }
-  }, [
-    vendaFormData.metodo_pagamento,
-    vendaFormData.valor_total,
-    vendaFormData.qtd_parcelas,
-    vendaFormData.data_primeira_parcela,
-  ])
+  }, [negocioId])
+
+  const updateVendaForm = (patch: Partial<typeof vendaFormData>) => {
+    setVendaFormData((prev) => {
+      const next = { ...prev, ...patch }
+      if (next.metodo_pagamento === 'parcela') {
+        next.parcelas = buildParcelasList(next.valor_total, next.qtd_parcelas, next.data_primeira_parcela)
+      } else {
+        next.parcelas = []
+      }
+      return next
+    })
+  }
 
   const handleOpenForm = () => {
     setFeedbackError('')
@@ -224,6 +258,10 @@ export default function ClientesPage() {
 
     const vendaId = vendaData?.[0]?.id
 
+    if (vendaId && negocioId && vendaFormData.itens.length > 0) {
+      await replaceVendaItens(negocioId, vendaId, vendaFormData.itens)
+    }
+
     if (vendaFormData.metodo_pagamento === 'parcela' && vendaFormData.parcelas.length > 0) {
       const parcelasInsert = vendaFormData.parcelas.map((p, i) => ({
         venda_id: vendaId,
@@ -287,6 +325,84 @@ export default function ClientesPage() {
 
   const handleNovaVenda = (cliente: Cliente) => {
     window.location.href = `/vendas?cliente_id=${cliente.id}`
+  }
+
+  const handleVerVendas = async (cliente: Cliente) => {
+    if (!negocioId) return
+    setVendasClienteModal(cliente)
+    setVendasClienteLista([])
+    setLoadingVendasCliente(true)
+
+    const { data: vendasData, error } = await supabase
+      .from('vendas')
+      .select('id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, observacoes')
+      .eq('negocio_id', negocioId)
+      .eq('cliente_id', cliente.id)
+      .order('data_venda', { ascending: false })
+
+    if (error) {
+      setFeedbackError(formatSupabaseError('Erro ao carregar vendas do cliente', error))
+      setLoadingVendasCliente(false)
+      return
+    }
+
+    const rows = vendasData || []
+    if (rows.length === 0) {
+      setVendasClienteLista([])
+      setLoadingVendasCliente(false)
+      return
+    }
+
+    const { data: itensData } = await supabase
+      .from('venda_itens')
+      .select('id, venda_id, produto_id, nome_produto, quantidade, preco_unitario, subtotal')
+      .eq('negocio_id', negocioId)
+      .in('venda_id', rows.map((r) => r.id))
+
+    const itensList = ((itensData || []) as VendaItem[]).map((item) => ({
+      ...item,
+      quantidade: Number(item.quantidade) || 1,
+      preco_unitario: Number(item.preco_unitario) || 0,
+      subtotal: Number(item.subtotal) || 0,
+    }))
+
+    setVendasClienteLista(
+      rows.map((v) => ({
+        id: v.id,
+        valor_total: Number(v.valor_total) || 0,
+        metodo_pagamento: v.metodo_pagamento,
+        data_venda: v.data_venda,
+        data_entrega_prevista: v.data_entrega_prevista || null,
+        status: v.status || 'a_fazer',
+        observacoes: v.observacoes || '',
+        itens: itensList.filter((i) => i.venda_id === v.id),
+      }))
+    )
+    setLoadingVendasCliente(false)
+  }
+
+  const handleAddProdutoVendaRapida = () => {
+    if (!produtoSelecionadoId) return
+    const prod = produtos.find((p) => p.id === produtoSelecionadoId)
+    if (!prod) return
+    const novos = [...vendaFormData.itens]
+    const idx = novos.findIndex((i) => i.produto_id === prod.id)
+    if (idx >= 0) {
+      novos[idx] = { ...novos[idx], quantidade: novos[idx].quantidade + 1 }
+    } else {
+      novos.push({
+        produto_id: prod.id,
+        nome_produto: prod.nome,
+        quantidade: 1,
+        preco_unitario: prod.preco_unitario,
+      })
+    }
+    const total = calcItensTotal(novos)
+    updateVendaForm({
+      itens: novos,
+      valor_total: total > 0 ? total.toFixed(2) : vendaFormData.valor_total,
+    })
+    setProdutoSelecionadoId('')
   }
 
   const termo = busca.trim().toLowerCase()
@@ -361,7 +477,16 @@ export default function ClientesPage() {
               ) : (
                 clientesFiltrados.map((cliente) => (
                   <tr key={cliente.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                    <td className="p-4 font-medium text-secondary">{cliente.nome}</td>
+                    <td className="p-4 font-medium text-secondary">
+                      <button
+                        type="button"
+                        onClick={() => handleVerVendas(cliente)}
+                        className="text-left hover:text-primary hover:underline cursor-pointer"
+                        title="Clique para ver as vendas deste cliente"
+                      >
+                        {cliente.nome}
+                      </button>
+                    </td>
                     <td className="p-4 hidden md:table-cell">
                       {cliente.telefone ? (
                         <div className="flex items-center gap-1">
@@ -385,6 +510,14 @@ export default function ClientesPage() {
                     <td className="p-4 text-gray-600 hidden lg:table-cell">{cliente.email || '-'}</td>
                     <td className="p-4 text-gray-600 hidden xl:table-cell">{cliente.cidade || '-'} / {cliente.estado || '-'}</td>
                     <td className="p-4 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleVerVendas(cliente)}
+                        className="px-3 py-1.5 text-xs font-medium text-secondary bg-blue-50 rounded-lg hover:bg-blue-100 transition cursor-pointer whitespace-nowrap"
+                        title="Ver histórico de vendas deste cliente"
+                      >
+                        Ver vendas
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleNovaVenda(cliente)}
@@ -552,6 +685,58 @@ export default function ClientesPage() {
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
                     Dados da Venda
                   </h3>
+                  {produtos.filter((p) => p.ativo).length > 0 && (
+                    <div className="mb-3 bg-gray-50 p-2.5 rounded-lg border border-gray-200 space-y-2">
+                      <div className="flex gap-2">
+                        <select
+                          value={produtoSelecionadoId}
+                          onChange={(e) => setProdutoSelecionadoId(e.target.value)}
+                          className="flex-1 border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="">Selecionar produto...</option>
+                          {produtos
+                            .filter((p) => p.ativo)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nome} ({formatBRL(p.preco_unitario)})
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleAddProdutoVendaRapida}
+                          disabled={!produtoSelecionadoId}
+                          className="bg-secondary text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-primary transition disabled:opacity-40 cursor-pointer"
+                        >
+                          + Produto
+                        </button>
+                      </div>
+                      {vendaFormData.itens.length > 0 && (
+                        <div className="space-y-1">
+                          {vendaFormData.itens.map((item, idx) => (
+                            <div key={idx} className="flex items-center justify-between text-xs bg-white px-2 py-1 rounded border border-gray-200">
+                              <span>{item.quantidade}x {item.nome_produto} ({formatBRL(item.preco_unitario)})</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const novos = vendaFormData.itens.filter((_, i) => i !== idx)
+                                  const total = calcItensTotal(novos)
+                                  setVendaFormData({
+                                    ...vendaFormData,
+                                    itens: novos,
+                                    valor_total: novos.length > 0 ? total.toFixed(2) : vendaFormData.valor_total,
+                                  })
+                                }}
+                                className="text-red-500 hover:underline cursor-pointer"
+                              >
+                                Remover
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="venda_valor_total" className="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1">Valor Total (R$) *</label>
@@ -561,7 +746,7 @@ export default function ClientesPage() {
                         step="0.01"
                         min="0"
                         value={vendaFormData.valor_total}
-                        onChange={(e) => setVendaFormData({ ...vendaFormData, valor_total: e.target.value })}
+                        onChange={(e) => updateVendaForm({ valor_total: e.target.value })}
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                         required
                       />
@@ -574,8 +759,7 @@ export default function ClientesPage() {
                         id="venda_metodo_pagamento"
                         value={vendaFormData.metodo_pagamento}
                         onChange={(e) =>
-                          setVendaFormData({
-                            ...vendaFormData,
+                          updateVendaForm({
                             metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
                           })
                         }
@@ -613,7 +797,7 @@ export default function ClientesPage() {
                             min="1"
                             step="1"
                             value={vendaFormData.qtd_parcelas}
-                            onChange={(e) => setVendaFormData({ ...vendaFormData, qtd_parcelas: parseInt(e.target.value) || 1 })}
+                            onChange={(e) => updateVendaForm({ qtd_parcelas: parseInt(e.target.value) || 1 })}
                             className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                             required
                           />
@@ -624,7 +808,7 @@ export default function ClientesPage() {
                             id="venda_data_primeira_parcela"
                             type="date"
                             value={vendaFormData.data_primeira_parcela}
-                            onChange={(e) => setVendaFormData({ ...vendaFormData, data_primeira_parcela: e.target.value })}
+                            onChange={(e) => updateVendaForm({ data_primeira_parcela: e.target.value })}
                             className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                             required
                           />
@@ -699,6 +883,111 @@ export default function ClientesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {vendasClienteModal && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setVendasClienteModal(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vendas-cliente-title"
+        >
+          <div
+            className="bg-white text-secondary p-6 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 id="vendas-cliente-title" className="text-xl font-bold">
+                  Vendas — {vendasClienteModal.nome}
+                </h2>
+                {vendasClienteModal.telefone && (
+                  <p className="text-xs text-gray-500 mt-0.5">{vendasClienteModal.telefone}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setVendasClienteModal(null)}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2 cursor-pointer"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
+
+            {loadingVendasCliente ? (
+              <div className="py-8 text-center text-gray-500 text-sm">Carregando vendas do cliente...</div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                    <span className="text-xs text-gray-500 block">Total de Pedidos</span>
+                    <span className="text-lg font-bold text-secondary">{vendasClienteLista.length}</span>
+                  </div>
+                  <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                    <span className="text-xs text-gray-500 block">Total Comprado</span>
+                    <span className="text-lg font-bold text-primary">
+                      {formatBRL(vendasClienteLista.reduce((sum, v) => sum + v.valor_total, 0))}
+                    </span>
+                  </div>
+                </div>
+
+                {vendasClienteLista.length === 0 ? (
+                  <div className="py-8 text-center text-gray-500 bg-gray-50 rounded-lg text-sm">
+                    Este cliente ainda não possui vendas registradas.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {vendasClienteLista.map((v) => (
+                      <div key={v.id} className="border border-gray-200 rounded-lg p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <div className="font-semibold text-secondary">
+                            {formatBRL(v.valor_total)}{' '}
+                            <span className="text-xs font-normal text-gray-500 ml-1">
+                              ({v.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'})
+                            </span>
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            Venda em {formatDateBR(v.data_venda)}
+                            {v.data_entrega_prevista ? ` • Entrega: ${formatDateBR(v.data_entrega_prevista)}` : ''}
+                          </div>
+                        </div>
+                        {v.itens.length > 0 && (
+                          <div className="text-xs text-gray-700 mb-1.5">
+                            <span className="font-medium">Produtos:</span> {formatItensResumo(v.itens)}
+                          </div>
+                        )}
+                        {v.observacoes && (
+                          <div className="text-xs text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded">
+                            <span className="font-medium">Obs:</span> {v.observacoes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-4 mt-4 border-t">
+                  <button
+                    type="button"
+                    onClick={() => handleNovaVenda(vendasClienteModal)}
+                    className="bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-secondary transition cursor-pointer"
+                  >
+                    + Nova Venda para este cliente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVendasClienteModal(null)}
+                    className="bg-gray-100 text-secondary px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 transition cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

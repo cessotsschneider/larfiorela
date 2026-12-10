@@ -11,6 +11,15 @@ import {
   getLocalTodayISO,
   toDateInputValue,
 } from '@/lib/format'
+import {
+  ProdutoOption,
+  VendaItem,
+  VendaItemForm,
+  buildParcelasList,
+  calcItensTotal,
+  formatItensResumo,
+  replaceVendaItens,
+} from '@/lib/vendaItens'
 
 interface ClienteOption {
   id: string
@@ -50,6 +59,7 @@ interface Venda {
   data_entrega_prevista: string | null
   status: 'a_fazer' | 'produzindo' | 'produzido' | 'entregue'
   observacoes: string
+  itens: VendaItem[]
   parcelas: Parcela[]
   parcelas_count: number
   parcelas_pagas: number
@@ -73,13 +83,18 @@ function addMonthsToISO(isoDate: string, monthsToAdd: number): string {
 }
 
 async function queryVendasData(negocioId: string) {
-  const [clientesRes, vendasRes] = await Promise.all([
+  const [clientesRes, vendasRes, produtosRes] = await Promise.all([
     supabase.from('clientes').select('id, nome').eq('negocio_id', negocioId).order('nome'),
     supabase
       .from('vendas')
       .select('id, cliente_id, valor_total, metodo_pagamento, data_venda, data_entrega_prevista, status, observacoes, clientes(nome)')
       .eq('negocio_id', negocioId)
       .order('data_venda', { ascending: false }),
+    supabase
+      .from('produtos')
+      .select('id, nome, preco_unitario, ativo')
+      .eq('negocio_id', negocioId)
+      .order('nome'),
   ])
 
   const firstError = clientesRes.error || vendasRes.error
@@ -87,30 +102,51 @@ async function queryVendasData(negocioId: string) {
     return {
       error: formatSupabaseError('Erro ao carregar vendas ou clientes', firstError),
       clientes: [],
+      produtos: [] as ProdutoOption[],
       vendas: [],
     }
   }
 
   const clientesList = (clientesRes.data || []) as ClienteOption[]
+  const produtosList = ((produtosRes.data || []) as ProdutoOption[]).map((p) => ({
+    ...p,
+    preco_unitario: Number(p.preco_unitario) || 0,
+  }))
   const vendasRows = (vendasRes.data || []) as VendaQueryRow[]
   if (vendasRows.length === 0) {
-    return { error: '', clientes: clientesList, vendas: [] as Venda[] }
+    return { error: '', clientes: clientesList, produtos: produtosList, vendas: [] as Venda[] }
   }
 
   const vendaIds = vendasRows.map((v) => v.id)
-  const { data: parcelasData, error: parcelasError } = await supabase
-    .from('parcelas')
-    .select('*')
-    .eq('negocio_id', negocioId)
-    .in('venda_id', vendaIds)
-    .order('numero_parcela', { ascending: true })
+  const [parcelasRes, itensRes] = await Promise.all([
+    supabase
+      .from('parcelas')
+      .select('*')
+      .eq('negocio_id', negocioId)
+      .in('venda_id', vendaIds)
+      .order('numero_parcela', { ascending: true }),
+    supabase
+      .from('venda_itens')
+      .select('id, venda_id, produto_id, nome_produto, quantidade, preco_unitario, subtotal')
+      .eq('negocio_id', negocioId)
+      .in('venda_id', vendaIds)
+      .order('created_at', { ascending: true }),
+  ])
 
-  const parcelasList = (parcelasData || []) as Parcela[]
+  const parcelasList = (parcelasRes.data || []) as Parcela[]
+  const itensList = ((itensRes.data || []) as VendaItem[]).map((item) => ({
+    ...item,
+    quantidade: Number(item.quantidade) || 1,
+    preco_unitario: Number(item.preco_unitario) || 0,
+    subtotal: Number(item.subtotal) || 0,
+  }))
+
   const vendasCompletas: Venda[] = vendasRows.map((v) => {
     const clienteNome = Array.isArray(v.clientes)
       ? v.clientes[0]?.nome
       : v.clientes?.nome
     const vp = parcelasList.filter((p) => p.venda_id === v.id)
+    const vi = itensList.filter((item) => item.venda_id === v.id)
     return {
       id: v.id,
       cliente_id: v.cliente_id,
@@ -121,6 +157,7 @@ async function queryVendasData(negocioId: string) {
       data_entrega_prevista: v.data_entrega_prevista || null,
       status: v.status || 'a_fazer',
       observacoes: v.observacoes || '',
+      itens: vi,
       parcelas: vp,
       parcelas_count: vp.length,
       parcelas_pagas: vp.filter((p) => p.status === 'pago').length,
@@ -128,8 +165,9 @@ async function queryVendasData(negocioId: string) {
   })
 
   return {
-    error: parcelasError ? 'Erro ao carregar parcelas.' : '',
+    error: parcelasRes.error ? 'Erro ao carregar parcelas.' : '',
     clientes: clientesList,
+    produtos: produtosList,
     vendas: vendasCompletas,
   }
 }
@@ -139,6 +177,9 @@ export default function VendasPage() {
   const searchParams = useSearchParams()
   const [vendas, setVendas] = useState<Venda[]>([])
   const [clientes, setClientes] = useState<ClienteOption[]>([])
+  const [produtos, setProdutos] = useState<ProdutoOption[]>([])
+  const [busca, setBusca] = useState('')
+  const [filtroStatus, setFiltroStatus] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [feedbackError, setFeedbackError] = useState('')
@@ -146,6 +187,8 @@ export default function VendasPage() {
   const [editing, setEditing] = useState(false)
   const [currentVenda, setCurrentVenda] = useState<Venda | null>(null)
   const [parcelasModalVenda, setParcelasModalVenda] = useState<Venda | null>(null)
+  const [detalhesModalVenda, setDetalhesModalVenda] = useState<Venda | null>(null)
+  const [produtoSelecionadoId, setProdutoSelecionadoId] = useState('')
 
   const [formData, setFormData] = useState({
     cliente_id: '',
@@ -158,6 +201,7 @@ export default function VendasPage() {
     qtd_parcelas: 1,
     data_primeira_parcela: getLocalTodayISO(),
     parcelas: [] as ParcelaFormItem[],
+    itens: [] as VendaItemForm[],
   })
 
   const loadData = useCallback(async () => {
@@ -169,56 +213,75 @@ export default function VendasPage() {
       setFeedbackError('')
     }
     setClientes(res.clientes)
+    setProdutos(res.produtos)
     setVendas(res.vendas)
     setParcelasModalVenda((prev) =>
+      prev ? res.vendas.find((v) => v.id === prev.id) || null : null
+    )
+    setDetalhesModalVenda((prev) =>
       prev ? res.vendas.find((v) => v.id === prev.id) || null : null
     )
     setLoading(false)
   }, [negocioId])
 
   useEffect(() => {
-    if (negocioId) {
-      loadData()
-    }
-  }, [negocioId, loadData])
-
-  useEffect(() => {
-    const clienteId = searchParams.get('cliente_id')
-    const novoCliente = searchParams.get('novo_cliente')
-    if (clienteId || novoCliente) {
-      const targetId = clienteId || novoCliente
-      const cliente = clientes.find((c) => c.id === targetId)
-      if (cliente) {
-        handleOpenForm()
-        setFormData((prev) => ({ ...prev, cliente_id: cliente.id }))
+    if (!negocioId) return
+    let active = true
+    queryVendasData(negocioId).then((res) => {
+      if (!active) return
+      if (res.error) {
+        setFeedbackError(res.error)
+      } else {
+        setFeedbackError('')
       }
-    }
-  }, [searchParams, clientes])
+      setClientes(res.clientes)
+      setProdutos(res.produtos)
+      setVendas(res.vendas)
+      setLoading(false)
 
-  // Auto-gerar parcelas quando mudar qtd_parcelas, valor_total ou data_primeira_parcela
-  useEffect(() => {
-    if (formData.metodo_pagamento === 'parcela' && formData.valor_total && formData.qtd_parcelas > 0) {
-      const valorTotal = parseFloat(formData.valor_total) || 0
-      const qtd = formData.qtd_parcelas
-      const valorParcela = parseFloat((valorTotal / qtd).toFixed(2))
-
-      const novasParcelas: ParcelaFormItem[] = []
-      for (let i = 0; i < qtd; i++) {
-        novasParcelas.push({
-          valor: valorParcela,
-          data_vencimento: addMonthsToISO(formData.data_primeira_parcela, i),
-          status: 'pendente',
-          data_pagamento: null,
+      const clienteId = searchParams.get('cliente_id') || searchParams.get('novo_cliente')
+      if (clienteId && res.clientes.some((c) => c.id === clienteId)) {
+        setEditing(false)
+        setCurrentVenda(null)
+        setProdutoSelecionadoId('')
+        setFormData({
+          cliente_id: clienteId,
+          valor_total: '',
+          metodo_pagamento: 'a_vista',
+          data_venda: getLocalTodayISO(),
+          data_entrega_prevista: '',
+          status: 'a_fazer',
+          observacoes: '',
+          qtd_parcelas: 1,
+          data_primeira_parcela: getLocalTodayISO(),
+          parcelas: [],
+          itens: [],
         })
+        setOpenForm(true)
       }
-      setFormData((prev) => ({ ...prev, parcelas: novasParcelas }))
+    })
+    return () => {
+      active = false
     }
-  }, [formData.metodo_pagamento, formData.valor_total, formData.qtd_parcelas, formData.data_primeira_parcela])
+  }, [negocioId, searchParams])
+
+  const updateVendaForm = (patch: Partial<typeof formData>) => {
+    setFormData((prev) => {
+      const next = { ...prev, ...patch }
+      if (next.metodo_pagamento === 'parcela') {
+        next.parcelas = buildParcelasList(next.valor_total, next.qtd_parcelas, next.data_primeira_parcela)
+      } else {
+        next.parcelas = []
+      }
+      return next
+    })
+  }
 
   const handleOpenForm = () => {
     setFeedbackError('')
     setEditing(false)
     setCurrentVenda(null)
+    setProdutoSelecionadoId('')
     setFormData({
       cliente_id: '',
       valor_total: '',
@@ -230,6 +293,7 @@ export default function VendasPage() {
       qtd_parcelas: 1,
       data_primeira_parcela: getLocalTodayISO(),
       parcelas: [],
+      itens: [],
     })
     setOpenForm(true)
   }
@@ -238,6 +302,7 @@ export default function VendasPage() {
     setFeedbackError('')
     setEditing(true)
     setCurrentVenda(venda)
+    setProdutoSelecionadoId('')
     setFormData({
       cliente_id: venda.cliente_id,
       valor_total: venda.valor_total.toString(),
@@ -246,7 +311,7 @@ export default function VendasPage() {
       data_entrega_prevista: venda.data_entrega_prevista || '',
       status: venda.status,
       observacoes: venda.observacoes,
-      qtd_parcelas: venda.parcelas_count,
+      qtd_parcelas: venda.parcelas_count || 1,
       data_primeira_parcela: venda.parcelas.length > 0 ? toDateInputValue(venda.parcelas[0].data_vencimento) : getLocalTodayISO(),
       parcelas: venda.parcelas.map((p) => ({
         valor: Number(p.valor) || 0,
@@ -254,8 +319,50 @@ export default function VendasPage() {
         status: p.status,
         data_pagamento: p.data_pagamento,
       })),
+      itens: venda.itens.map((item) => ({
+        produto_id: item.produto_id || '',
+        nome_produto: item.nome_produto,
+        quantidade: item.quantidade,
+        preco_unitario: item.preco_unitario,
+      })),
     })
     setOpenForm(true)
+  }
+
+  const handleAddProdutoItem = () => {
+    if (!produtoSelecionadoId) return
+    const prod = produtos.find((p) => p.id === produtoSelecionadoId)
+    if (!prod) return
+
+    const existingIndex = formData.itens.findIndex((i) => i.produto_id === prod.id)
+    const novosItens = [...formData.itens]
+    if (existingIndex >= 0) {
+      novosItens[existingIndex] = {
+        ...novosItens[existingIndex],
+        quantidade: novosItens[existingIndex].quantidade + 1,
+      }
+    } else {
+      novosItens.push({
+        produto_id: prod.id,
+        nome_produto: prod.nome,
+        quantidade: 1,
+        preco_unitario: prod.preco_unitario,
+      })
+    }
+    const novoTotal = calcItensTotal(novosItens)
+    updateVendaForm({
+      itens: novosItens,
+      valor_total: novoTotal > 0 ? novoTotal.toFixed(2) : formData.valor_total,
+    })
+    setProdutoSelecionadoId('')
+  }
+
+  const updateFormItens = (novosItens: VendaItemForm[]) => {
+    const novoTotal = calcItensTotal(novosItens)
+    updateVendaForm({
+      itens: novosItens,
+      valor_total: novosItens.length > 0 ? novoTotal.toFixed(2) : formData.valor_total,
+    })
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -318,7 +425,16 @@ export default function VendasPage() {
       vendaId = data?.[0]?.id
     }
 
-    if (vendaId) {
+    if (vendaId && negocioId) {
+      if (formData.itens.length > 0 || (editing && currentVenda && currentVenda.itens.length > 0)) {
+        const { error: itensError } = await replaceVendaItens(negocioId, vendaId, formData.itens)
+        if (itensError) {
+          setSaving(false)
+          setFeedbackError(formatSupabaseError('Venda salva, mas erro ao gravar produtos', itensError))
+          return
+        }
+      }
+
       await supabase.from('parcelas').delete().eq('venda_id', vendaId)
       if (formData.metodo_pagamento === 'parcela' && formData.parcelas.length > 0) {
         const parcelasInsert = formData.parcelas.map((p, i) => ({
@@ -404,23 +520,59 @@ export default function VendasPage() {
     await loadData()
   }
 
+  const termo = busca.trim().toLowerCase()
+  const vendasFiltradas = vendas.filter((venda) => {
+    const matchStatus = !filtroStatus || venda.status === filtroStatus
+    if (!matchStatus) return false
+    if (!termo) return true
+    const produtosTexto = venda.itens.map((i) => i.nome_produto).join(' ').toLowerCase()
+    const pagamentoTexto = venda.metodo_pagamento === 'parcela' ? 'parcelado' : 'a vista à vista'
+    return (
+      venda.cliente_nome.toLowerCase().includes(termo) ||
+      venda.observacoes.toLowerCase().includes(termo) ||
+      produtosTexto.includes(termo) ||
+      pagamentoTexto.includes(termo) ||
+      formatDateBR(venda.data_venda).includes(termo)
+    )
+  })
+
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50">Carregando...</div>
 
   return (
     <div className="min-h-screen bg-gray-50 py-6 px-4 sm:px-6 lg:px-8">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
+      <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-secondary">Vendas</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Gerencie suas vendas e parcelas</p>
+          <p className="text-sm text-gray-500 mt-0.5">Gerencie suas vendas, produtos e parcelas</p>
         </div>
-        <button
-          type="button"
-          onClick={handleOpenForm}
-          className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-          Nova Venda
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar cliente, produto ou obs..."
+            className="border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          <select
+            value={filtroStatus}
+            onChange={(e) => setFiltroStatus(e.target.value)}
+            className="border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="">Todos os status</option>
+            <option value="a_fazer">A Fazer</option>
+            <option value="produzindo">Produzindo</option>
+            <option value="produzido">Produzido</option>
+            <option value="entregue">Entregue</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleOpenForm}
+            className="bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-secondary transition cursor-pointer font-medium flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+            Nova Venda
+          </button>
+        </div>
       </div>
 
       {feedbackError && (
@@ -434,7 +586,7 @@ export default function VendasPage() {
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente</th>
+                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente / Produtos</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Valor Total</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Pagamento</th>
                 <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data Venda</th>
@@ -445,16 +597,28 @@ export default function VendasPage() {
               </tr>
             </thead>
             <tbody>
-              {vendas.length === 0 ? (
+              {vendasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-gray-500">
-                    Nenhuma venda registrada ainda.
+                  <td colSpan={8} className="p-8 text-center text-gray-500">
+                    {vendas.length === 0 ? 'Nenhuma venda registrada ainda.' : 'Nenhuma venda encontrada para essa busca.'}
                   </td>
                 </tr>
               ) : (
-                vendas.map((venda) => (
+                vendasFiltradas.map((venda) => (
                   <tr key={venda.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                    <td className="p-4 font-medium text-secondary">{venda.cliente_nome}</td>
+                    <td className="p-4">
+                      <div className="font-medium text-secondary">{venda.cliente_nome}</div>
+                      {venda.itens.length > 0 && (
+                        <div className="text-xs text-gray-600 mt-0.5 truncate max-w-[240px]" title={formatItensResumo(venda.itens)}>
+                          🧶 {formatItensResumo(venda.itens)}
+                        </div>
+                      )}
+                      {venda.observacoes && (
+                        <div className="text-xs text-amber-700 mt-0.5 truncate max-w-[240px]" title={venda.observacoes}>
+                          📝 {venda.observacoes}
+                        </div>
+                      )}
+                    </td>
                     <td className="p-4 text-secondary hidden md:table-cell">{formatBRL(venda.valor_total)}</td>
                     <td className="p-4 hidden lg:table-cell">
                       {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
@@ -489,6 +653,13 @@ export default function VendasPage() {
                       )}
                     </td>
                     <td className="p-4 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetalhesModalVenda(venda)}
+                        className="px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition cursor-pointer whitespace-nowrap"
+                      >
+                        Detalhes
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleEdit(venda)}
@@ -544,6 +715,84 @@ export default function VendasPage() {
                   ))}
                 </select>
               </div>
+              <div className="border border-gray-200 rounded-lg p-3 bg-gray-50/70 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block text-sm font-medium">Produtos da Venda (opcional)</label>
+                  <span className="text-xs text-gray-500">Calcula o total automaticamente</span>
+                </div>
+                <div className="flex gap-2">
+                  <select
+                    value={produtoSelecionadoId}
+                    onChange={(e) => setProdutoSelecionadoId(e.target.value)}
+                    className="flex-1 border border-gray-300 bg-white rounded-lg px-2.5 py-1.5 text-sm"
+                  >
+                    <option value="">Selecionar produto cadastrado...</option>
+                    {produtos
+                      .filter((p) => p.ativo)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome} ({formatBRL(p.preco_unitario)})
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleAddProdutoItem}
+                    disabled={!produtoSelecionadoId}
+                    className="bg-secondary text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-primary transition disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    + Adicionar
+                  </button>
+                </div>
+
+                {formData.itens.length > 0 && (
+                  <div className="space-y-2">
+                    {formData.itens.map((item, idx) => (
+                      <div key={idx} className="grid grid-cols-[1fr_64px_88px_auto] gap-2 items-center bg-white p-2 rounded border border-gray-200">
+                        <span className="text-xs font-medium truncate" title={item.nome_produto}>
+                          {item.nome_produto}
+                        </span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantidade}
+                          onChange={(e) => {
+                            const novos = [...formData.itens]
+                            novos[idx] = { ...novos[idx], quantidade: Math.max(1, parseInt(e.target.value) || 1) }
+                            updateFormItens(novos)
+                          }}
+                          className="border border-gray-300 rounded px-2 py-1 text-xs text-center"
+                          title="Quantidade"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={item.preco_unitario}
+                          onChange={(e) => {
+                            const novos = [...formData.itens]
+                            novos[idx] = { ...novos[idx], preco_unitario: parseFloat(e.target.value) || 0 }
+                            updateFormItens(novos)
+                          }}
+                          className="border border-gray-300 rounded px-2 py-1 text-xs"
+                          title="Preço unitário"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const novos = formData.itens.filter((_, i) => i !== idx)
+                            updateFormItens(novos)
+                          }}
+                          className="text-red-500 hover:underline text-xs px-1 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="valor_total" className="block text-sm font-medium mb-1">Valor Total (R$) *</label>
@@ -553,7 +802,7 @@ export default function VendasPage() {
                     step="0.01"
                     min="0"
                     value={formData.valor_total}
-                    onChange={(e) => setFormData({ ...formData, valor_total: e.target.value })}
+                    onChange={(e) => updateVendaForm({ valor_total: e.target.value })}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                     required
                   />
@@ -566,8 +815,7 @@ export default function VendasPage() {
                     id="metodo_pagamento"
                     value={formData.metodo_pagamento}
                     onChange={(e) =>
-                      setFormData({
-                        ...formData,
+                      updateVendaForm({
                         metodo_pagamento: e.target.value as 'a_vista' | 'parcela',
                         qtd_parcelas: e.target.value === 'parcela' ? (formData.qtd_parcelas || 1) : 1,
                       })
@@ -635,7 +883,7 @@ export default function VendasPage() {
                         value={formData.qtd_parcelas}
                         onChange={(e) => {
                           const val = Math.max(1, Math.min(100, parseInt(e.target.value) || 1))
-                          setFormData({ ...formData, qtd_parcelas: val })
+                          updateVendaForm({ qtd_parcelas: val })
                         }}
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                         required
@@ -647,7 +895,7 @@ export default function VendasPage() {
                         id="data_primeira_parcela"
                         type="date"
                         value={formData.data_primeira_parcela}
-                        onChange={(e) => setFormData({ ...formData, data_primeira_parcela: e.target.value })}
+                        onChange={(e) => updateVendaForm({ data_primeira_parcela: e.target.value })}
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
                         required
                       />
@@ -723,6 +971,94 @@ export default function VendasPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {detalhesModalVenda && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setDetalhesModalVenda(null)} role="dialog" aria-modal="true" aria-labelledby="detalhes-modal-title">
+          <div className="bg-white text-secondary p-6 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="detalhes-modal-title" className="text-xl font-bold">Detalhes da Venda</h2>
+              <button
+                type="button"
+                onClick={() => setDetalhesModalVenda(null)}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2 cursor-pointer"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-sm bg-gray-50 p-4 rounded-lg mb-4">
+              <div>
+                <span className="text-xs text-gray-500 block">Cliente</span>
+                <span className="font-semibold">{detalhesModalVenda.cliente_nome}</span>
+              </div>
+              <div>
+                <span className="text-xs text-gray-500 block">Valor Total</span>
+                <span className="font-semibold text-primary">{formatBRL(detalhesModalVenda.valor_total)}</span>
+              </div>
+              <div>
+                <span className="text-xs text-gray-500 block">Data da Venda</span>
+                <span>{formatDateBR(detalhesModalVenda.data_venda)}</span>
+              </div>
+              <div>
+                <span className="text-xs text-gray-500 block">Entrega Prevista</span>
+                <span>{detalhesModalVenda.data_entrega_prevista ? formatDateBR(detalhesModalVenda.data_entrega_prevista) : '-'}</span>
+              </div>
+            </div>
+
+            <div className="mb-4">
+              <h3 className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">
+                Produtos Vendidos
+              </h3>
+              {detalhesModalVenda.itens.length === 0 ? (
+                <p className="text-sm text-gray-500 bg-gray-50 p-3 rounded-lg">
+                  Nenhum produto detalhado vinculado a esta venda.
+                </p>
+              ) : (
+                <div className="border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  {detalhesModalVenda.itens.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between px-3 py-2 text-sm">
+                      <div>
+                        <span className="font-medium">{item.quantidade}x {item.nome_produto}</span>
+                        <span className="text-xs text-gray-500 ml-2">({formatBRL(item.preco_unitario)} un.)</span>
+                      </div>
+                      <span className="font-semibold">{formatBRL(item.subtotal)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mb-4">
+              <h3 className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">
+                Observações
+              </h3>
+              <p className="text-sm text-gray-700 bg-amber-50/70 border border-amber-100 p-3 rounded-lg whitespace-pre-wrap">
+                {detalhesModalVenda.observacoes || 'Sem observações registradas.'}
+              </p>
+            </div>
+
+            {detalhesModalVenda.metodo_pagamento === 'parcela' && (
+              <div className="flex justify-between items-center pt-2 border-t">
+                <span className="text-sm text-gray-600">
+                  Parcelas: {detalhesModalVenda.parcelas_pagas}/{detalhesModalVenda.parcelas_count} pagas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = detalhesModalVenda
+                    setDetalhesModalVenda(null)
+                    setParcelasModalVenda(v)
+                  }}
+                  className="text-sm text-primary font-medium hover:underline cursor-pointer"
+                >
+                  Gerenciar parcelas →
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
