@@ -520,6 +520,13 @@ export default function VendasPage() {
     await loadData()
   }
 
+const STATUS_SELECT_STYLE: Record<Venda['status'], string> = {
+  a_fazer: 'bg-gray-50 text-gray-700 border-gray-300',
+  produzindo: 'bg-amber-50 text-amber-800 border-amber-300',
+  produzido: 'bg-blue-50 text-blue-800 border-blue-300',
+  entregue: 'bg-green-50 text-green-800 border-green-300',
+}
+
   const termo = busca.trim().toLowerCase()
   const vendasFiltradas = vendas.filter((venda) => {
     const matchStatus = !filtroStatus || venda.status === filtroStatus
@@ -581,19 +588,117 @@ export default function VendasPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      {/* Visão em Cards no Celular / Tablet */}
+      <div className="lg:hidden space-y-3">
+        {vendasFiltradas.length === 0 ? (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 text-center text-gray-500">
+            {vendas.length === 0 ? 'Nenhuma venda registrada ainda.' : 'Nenhuma venda encontrada para essa busca.'}
+          </div>
+        ) : (
+          vendasFiltradas.map((venda) => (
+            <div key={venda.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold text-secondary truncate">{venda.cliente_nome}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    Venda: {formatDateBR(venda.data_venda)}
+                    {venda.data_entrega_prevista ? ` • Entrega: ${formatDateBR(venda.data_entrega_prevista)}` : ''}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-bold text-secondary">{formatBRL(venda.valor_total)}</div>
+                  <div className="text-xs text-gray-500">
+                    {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
+                  </div>
+                </div>
+              </div>
+
+              {venda.itens.length > 0 && (
+                <div className="text-xs text-gray-700 bg-gray-50 px-3 py-2 rounded-lg">
+                  🧶 {formatItensResumo(venda.itens)}
+                </div>
+              )}
+
+              {venda.observacoes && (
+                <div className="text-xs text-amber-800 bg-amber-50 px-3 py-2 rounded-lg">
+                  📝 {venda.observacoes}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 items-center pt-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-gray-500 mb-1">Status</label>
+                  <select
+                    value={venda.status}
+                    onChange={(e) => handleUpdateVendaStatus(venda.id, e.target.value as Venda['status'])}
+                    className={`w-full border rounded-lg text-xs font-medium py-2 px-2.5 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer ${STATUS_SELECT_STYLE[venda.status]}`}
+                  >
+                    <option value="a_fazer">A Fazer</option>
+                    <option value="produzindo">Produzindo</option>
+                    <option value="produzido">Produzido</option>
+                    <option value="entregue">Entregue</option>
+                  </select>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-gray-500 mb-1">Pagamento</span>
+                  {venda.metodo_pagamento === 'parcela' ? (
+                    <button
+                      type="button"
+                      onClick={() => setParcelasModalVenda(venda)}
+                      className="w-full text-left px-3 py-2 rounded-lg border border-primary/30 bg-primary/5 text-primary text-xs font-semibold cursor-pointer"
+                    >
+                      {venda.parcelas_pagas}/{venda.parcelas_count} pagas
+                    </button>
+                  ) : (
+                    <span className="inline-block w-full text-center text-xs font-medium text-green-700 bg-green-100 px-3 py-2 rounded-lg">
+                      Quitada
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setDetalhesModalVenda(venda)}
+                  className="flex-1 py-2 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition cursor-pointer"
+                >
+                  Detalhes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEdit(venda)}
+                  className="flex-1 py-2 text-xs font-medium text-secondary bg-gray-100 rounded-lg hover:bg-gray-200 transition cursor-pointer"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(venda.id)}
+                  className="flex-1 py-2 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer"
+                >
+                  Excluir
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Visão em Tabela no Desktop */}
+      <div className="hidden lg:block bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente / Produtos</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Valor Total</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Pagamento</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data Venda</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Entrega Prevista</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider hidden lg:table-cell">Status</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">Parcelas</th>
-                <th className="p-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Cliente / Produtos</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Valor Total</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Pagamento</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Data Venda</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Entrega Prevista</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Status</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider">Parcelas</th>
+                <th className="px-3 py-3.5 text-xs font-semibold text-gray-600 uppercase tracking-wider text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -606,32 +711,32 @@ export default function VendasPage() {
               ) : (
                 vendasFiltradas.map((venda) => (
                   <tr key={venda.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                    <td className="p-4">
+                    <td className="px-3 py-3.5">
                       <div className="font-medium text-secondary">{venda.cliente_nome}</div>
                       {venda.itens.length > 0 && (
-                        <div className="text-xs text-gray-600 mt-0.5 truncate max-w-[240px]" title={formatItensResumo(venda.itens)}>
+                        <div className="text-xs text-gray-600 mt-0.5 truncate max-w-[220px]" title={formatItensResumo(venda.itens)}>
                           🧶 {formatItensResumo(venda.itens)}
                         </div>
                       )}
                       {venda.observacoes && (
-                        <div className="text-xs text-amber-700 mt-0.5 truncate max-w-[240px]" title={venda.observacoes}>
+                        <div className="text-xs text-amber-700 mt-0.5 truncate max-w-[220px]" title={venda.observacoes}>
                           📝 {venda.observacoes}
                         </div>
                       )}
                     </td>
-                    <td className="p-4 text-secondary hidden md:table-cell">{formatBRL(venda.valor_total)}</td>
-                    <td className="p-4 hidden lg:table-cell">
+                    <td className="px-3 py-3.5 text-secondary whitespace-nowrap">{formatBRL(venda.valor_total)}</td>
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       {venda.metodo_pagamento === 'parcela' ? 'Parcelado' : 'À vista'}
                     </td>
-                    <td className="p-4 text-gray-600">{formatDateBR(venda.data_venda)}</td>
-                    <td className="p-4 hidden lg:table-cell text-gray-600">
+                    <td className="px-3 py-3.5 text-gray-600 whitespace-nowrap">{formatDateBR(venda.data_venda)}</td>
+                    <td className="px-3 py-3.5 text-gray-600 whitespace-nowrap">
                       {venda.data_entrega_prevista ? formatDateBR(venda.data_entrega_prevista) : '-'}
                     </td>
-                    <td className="p-4 hidden lg:table-cell">
+                    <td className="px-3 py-3.5">
                       <select
                         value={venda.status}
-                        onChange={(e) => handleUpdateVendaStatus(venda.id, e.target.value as 'a_fazer' | 'produzindo' | 'produzido' | 'entregue')}
-                        className="w-full border border-gray-300 rounded text-xs py-1 px-2 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                        onChange={(e) => handleUpdateVendaStatus(venda.id, e.target.value as Venda['status'])}
+                        className={`min-w-[126px] whitespace-nowrap border rounded-lg text-xs font-medium py-1.5 px-2.5 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer ${STATUS_SELECT_STYLE[venda.status]}`}
                       >
                         <option value="a_fazer">A Fazer</option>
                         <option value="produzindo">Produzindo</option>
@@ -639,7 +744,7 @@ export default function VendasPage() {
                         <option value="entregue">Entregue</option>
                       </select>
                     </td>
-                    <td className="p-4">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       {venda.metodo_pagamento === 'parcela' ? (
                         <button
                           type="button"
@@ -652,25 +757,25 @@ export default function VendasPage() {
                         <span className="text-xs text-green-700 bg-green-100 px-2 py-0.5 rounded">Quitada</span>
                       )}
                     </td>
-                    <td className="p-4 flex items-center justify-end gap-2">
+                    <td className="px-3 py-3.5 flex items-center justify-end gap-1.5">
                       <button
                         type="button"
                         onClick={() => setDetalhesModalVenda(venda)}
-                        className="px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition cursor-pointer whitespace-nowrap"
+                        className="px-2.5 py-1.5 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition cursor-pointer whitespace-nowrap"
                       >
                         Detalhes
                       </button>
                       <button
                         type="button"
                         onClick={() => handleEdit(venda)}
-                        className="px-3 py-1.5 text-xs font-medium text-secondary bg-gray-100 rounded-lg hover:bg-gray-200 transition cursor-pointer whitespace-nowrap"
+                        className="px-2.5 py-1.5 text-xs font-medium text-secondary bg-gray-100 rounded-lg hover:bg-gray-200 transition cursor-pointer whitespace-nowrap"
                       >
                         Editar
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDelete(venda.id)}
-                        className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer whitespace-nowrap"
+                        className="px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition cursor-pointer whitespace-nowrap"
                       >
                         Excluir
                       </button>
